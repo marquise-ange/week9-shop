@@ -2,12 +2,21 @@
 import { useEffect, useState } from "react";
 import {
     fetchProducts,
+    fetchProductsByCategory,
     fetchCategories,
+    searchProducts,
 } from "../api/products";
 
-export function useShopData() {
+const LIMIT = 12;
+
+export function useShopData({
+    category = "",
+    page = 1,
+    query = "",
+} = {}) {
     const [products, setProducts] = useState([]);
     const [categories, setCategories] = useState([]);
+    const [total, setTotal] = useState(0);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
 
@@ -18,18 +27,38 @@ export function useShopData() {
             setLoading(true);
             setError(null);
 
+            const skip = (page - 1) * LIMIT;
+
             try {
+                let productRequest;
+
+                if (query.trim()) {
+                    productRequest = searchProducts(query, {
+                        limit: LIMIT,
+                        skip,
+                        signal: controller.signal,
+                    });
+                } else if (category) {
+                    productRequest = fetchProductsByCategory(category, {
+                        limit: LIMIT,
+                        skip,
+                        signal: controller.signal,
+                    });
+                } else {
+                    productRequest = fetchProducts({
+                        limit: LIMIT,
+                        skip,
+                        signal: controller.signal,
+                    });
+                }
+
                 const [productData, categoryData] = await Promise.all([
-                    fetchProducts({
-                        limit: 12,
-                        signal: controller.signal,
-                    }),
-                    fetchCategories({
-                        signal: controller.signal,
-                    }),
+                    productRequest,
+                    fetchCategories({ signal: controller.signal }),
                 ]);
 
                 setProducts(productData.products);
+                setTotal(productData.total);
                 setCategories(categoryData);
             } catch (err) {
                 if (controller.signal.aborted) return;
@@ -45,11 +74,12 @@ export function useShopData() {
         loadShopData();
 
         return () => controller.abort();
-    }, []);
+    }, [category, page, query]);
 
     return {
         products,
         categories,
+        total,
         loading,
         error,
     };
