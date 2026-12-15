@@ -1,6 +1,8 @@
 
 import { useEffect, useState } from "react";
 import { useShopData } from "../hooks/useShopData";
+import { useDelayedFlag } from "../hooks/useDelayedFlag";
+
 import {
     createProduct,
     deleteProduct,
@@ -60,6 +62,9 @@ function HomePage() {
         page: filters.page,
         query: filters.search,
     });
+
+    // Delay the loading indicator to prevent flickering.
+    const showLoading = useDelayedFlag(loading, 300);
 
     const totalPages = Math.max(1, Math.ceil(total / LIMIT));
 
@@ -501,7 +506,7 @@ function HomePage() {
                 </div>
 
                 {/* Loading skeletons */}
-                {loading && <ProductGridSkeleton count={8} />}
+                {showLoading && <ProductGridSkeleton count={8} />}
 
                 {/* Error */}
                 {error && (
