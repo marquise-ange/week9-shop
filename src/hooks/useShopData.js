@@ -1,5 +1,6 @@
 
 import { useEffect, useState } from "react";
+
 import {
     fetchProducts,
     fetchProductsByCategory,
@@ -32,6 +33,7 @@ export function useShopData({
             try {
                 let productRequest;
 
+                // Search takes priority over category filtering.
                 if (query.trim()) {
                     productRequest = searchProducts(query, {
                         limit: LIMIT,
@@ -52,18 +54,23 @@ export function useShopData({
                     });
                 }
 
+                // Load products and categories simultaneously.
                 const [productData, categoryData] = await Promise.all([
                     productRequest,
-                    fetchCategories({ signal: controller.signal }),
+                    fetchCategories({
+                        signal: controller.signal,
+                    }),
                 ]);
 
                 setProducts(productData.products);
                 setTotal(productData.total);
                 setCategories(categoryData);
+
             } catch (err) {
                 if (controller.signal.aborted) return;
 
                 setError(err.message || "Unable to load shop data.");
+
             } finally {
                 if (!controller.signal.aborted) {
                     setLoading(false);
@@ -74,12 +81,15 @@ export function useShopData({
         loadShopData();
 
         return () => controller.abort();
+
     }, [category, page, query]);
 
     return {
         products,
+        setProducts,
         categories,
         total,
+        setTotal,
         loading,
         error,
     };

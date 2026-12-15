@@ -1,5 +1,5 @@
 
-function ProductCard({ product }) {
+function ProductCard({ product, onDelete, deleting }) {
     return (
         <article className="group overflow-hidden rounded-2xl border border-stone-200 bg-white transition duration-300 hover:-translate-y-1 hover:shadow-xl">
             <div className="relative flex h-64 items-center justify-center overflow-hidden bg-stone-100 p-6">
@@ -21,7 +21,7 @@ function ProductCard({ product }) {
                     </span>
 
                     <span className="text-sm font-semibold text-amber-600">
-                        ★ {product.rating}
+                        ★ {product.rating ?? "New"}
                     </span>
                 </div>
 
@@ -31,13 +31,24 @@ function ProductCard({ product }) {
 
                 <div className="flex items-center justify-between">
                     <p className="text-xl font-extrabold text-stone-900">
-                        ${product.price?.toFixed(2)}
+                        ${Number(product.price).toFixed(2)}
                     </p>
 
                     <span className="text-sm font-medium text-stone-500">
                         View product →
                     </span>
                 </div>
+
+                {onDelete && (
+                    <button
+                        type="button"
+                        onClick={() => onDelete(product.id)}
+                        disabled={deleting}
+                        className="mt-4 w-full rounded-xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                        {deleting ? "Processing..." : "Delete Product"}
+                    </button>
+                )}
             </div>
         </article>
     );

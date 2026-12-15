@@ -1,22 +1,34 @@
 
 import { useEffect, useState } from "react";
 import { useShopData } from "../hooks/useShopData";
+import {
+    createProduct,
+    deleteProduct,
+} from "../api/products";
+
 import Navbar from "../components/Navbar";
 import ProductGrid from "../components/ProductGrid";
 import Loading from "../components/Loading";
 
 const LIMIT = 12;
 
+const initialForm = {
+    title: "",
+    price: "",
+    category: "",
+    description: "",
+    thumbnail: "",
+};
+
 function getUrlState() {
     const params = new URLSearchParams(window.location.search);
 
     const page = Number(params.get("page")) || 1;
-    const search = params.get("search") || "";
 
     return {
         category: params.get("category") || "",
         page: Number.isInteger(page) && page > 0 ? page : 1,
-        search,
+        search: params.get("search") || "",
     };
 }
 
@@ -27,10 +39,20 @@ function HomePage() {
         () => getUrlState().search
     );
 
+    const [formData, setFormData] = useState(initialForm);
+    const [showForm, setShowForm] = useState(false);
+    const [adding, setAdding] = useState(false);
+    const [deleting, setDeleting] = useState(false);
+
+    const [mutationMessage, setMutationMessage] = useState("");
+    const [mutationError, setMutationError] = useState("");
+
     const {
         products,
+        setProducts,
         categories,
         total,
+        setTotal,
         loading,
         error,
     } = useShopData({
@@ -41,7 +63,7 @@ function HomePage() {
 
     const totalPages = Math.max(1, Math.ceil(total / LIMIT));
 
-    // Synchronize filters and search with the URL.
+    // Synchronize filters with the URL.
     useEffect(() => {
         const params = new URLSearchParams();
 
@@ -125,6 +147,103 @@ function HomePage() {
         }));
     }
 
+    // Handle form input changes.
+    function handleFormChange(event) {
+        const { name, value } = event.target;
+
+        setFormData((current) => ({
+            ...current,
+            [name]: value,
+        }));
+    }
+
+    // Add a product using the API.
+    async function handleAddProduct(event) {
+        event.preventDefault();
+
+        setAdding(true);
+        setMutationMessage("");
+        setMutationError("");
+
+        const newProduct = {
+            title: formData.title.trim(),
+            price: Number(formData.price),
+            category: formData.category,
+            description: formData.description.trim(),
+            ...(formData.thumbnail.trim() && {
+                thumbnail: formData.thumbnail.trim(),
+            }),
+        };
+
+        try {
+            const createdProduct = await createProduct(newProduct);
+
+            // Show the new product at the top of the list.
+            setProducts((current) => [
+                createdProduct,
+                ...current,
+            ]);
+
+            setTotal((current) => current + 1);
+
+            // Return to the main product list.
+            setFilters({
+                category: "",
+                page: 1,
+                search: "",
+            });
+
+            setSearchInput("");
+            setFormData(initialForm);
+            setShowForm(false);
+
+            setMutationMessage(
+                "Product added successfully!"
+            );
+        } catch (err) {
+            setMutationError(
+                err.message || "Unable to add product. Please try again."
+            );
+        } finally {
+            setAdding(false);
+        }
+    }
+
+    // Delete a product using an optimistic update.
+    async function handleDeleteProduct(productId) {
+        const previousProducts = products;
+        const previousTotal = total;
+
+        setDeleting(true);
+        setMutationMessage("");
+        setMutationError("");
+
+        // Immediately remove the product from the screen.
+        setProducts((current) =>
+            current.filter((product) => product.id !== productId)
+        );
+
+        setTotal((current) => Math.max(0, current - 1));
+
+        try {
+            await deleteProduct(productId);
+
+            setMutationMessage(
+                "Product deleted successfully!"
+            );
+        } catch (err) {
+            // Restore the original list if the request fails.
+            setProducts(previousProducts);
+            setTotal(previousTotal);
+
+            setMutationError(
+                err.message || "Unable to delete product. The product was restored."
+            );
+        } finally {
+            setDeleting(false);
+        }
+    }
+
     return (
         <div className="min-h-screen bg-[#faf9f6]">
             <Navbar />
@@ -166,19 +285,161 @@ function HomePage() {
                 id="products"
                 className="mx-auto max-w-7xl px-5 pb-24 lg:px-8"
             >
-                <div className="mb-8">
-                    <p className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-amber-700">
-                        Our Collection
-                    </p>
+                <div className="mb-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
+                    <div>
+                        <p className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-amber-700">
+                            Our Collection
+                        </p>
 
-                    <h2 className="text-3xl font-black text-stone-900 sm:text-4xl">
-                        Featured Products
-                    </h2>
+                        <h2 className="text-3xl font-black text-stone-900 sm:text-4xl">
+                            Featured Products
+                        </h2>
 
-                    <p className="mt-3 text-stone-500">
-                        Discover products selected for you.
-                    </p>
+                        <p className="mt-3 text-stone-500">
+                            Discover products selected for you.
+                        </p>
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setShowForm((current) => !current);
+                            setMutationError("");
+                            setMutationMessage("");
+                        }}
+                        className="rounded-full bg-amber-400 px-7 py-3 font-bold text-stone-950 transition hover:bg-amber-300"
+                    >
+                        {showForm ? "Close Form" : "+ Add Product"}
+                    </button>
                 </div>
+
+                {/* Mutation feedback */}
+                {mutationMessage && (
+                    <div className="mb-6 rounded-xl border border-green-200 bg-green-50 p-4 text-sm font-medium text-green-700">
+                        {mutationMessage}
+                    </div>
+                )}
+
+                {mutationError && (
+                    <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-700">
+                        {mutationError}
+                    </div>
+                )}
+
+                {/* Add Product Form */}
+                {showForm && (
+                    <form
+                        onSubmit={handleAddProduct}
+                        className="mb-10 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm sm:p-8"
+                    >
+                        <h3 className="mb-2 text-2xl font-bold text-stone-900">
+                            Add a New Product
+                        </h3>
+
+                        <p className="mb-6 text-sm text-stone-500">
+                            Enter the product details below.
+                        </p>
+
+                        <div className="grid gap-5 sm:grid-cols-2">
+                            <div>
+                                <label className="mb-2 block text-sm font-semibold text-stone-700">
+                                    Product Name
+                                </label>
+
+                                <input
+                                    type="text"
+                                    name="title"
+                                    value={formData.title}
+                                    onChange={handleFormChange}
+                                    placeholder="Enter product name"
+                                    required
+                                    className="w-full rounded-xl border border-stone-300 px-4 py-3 outline-none focus:border-amber-500"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="mb-2 block text-sm font-semibold text-stone-700">
+                                    Price ($)
+                                </label>
+
+                                <input
+                                    type="number"
+                                    name="price"
+                                    value={formData.price}
+                                    onChange={handleFormChange}
+                                    placeholder="Enter price"
+                                    min="0.01"
+                                    step="0.01"
+                                    required
+                                    className="w-full rounded-xl border border-stone-300 px-4 py-3 outline-none focus:border-amber-500"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="mb-2 block text-sm font-semibold text-stone-700">
+                                    Category
+                                </label>
+
+                                <select
+                                    name="category"
+                                    value={formData.category}
+                                    onChange={handleFormChange}
+                                    required
+                                    className="w-full rounded-xl border border-stone-300 bg-white px-4 py-3 capitalize outline-none focus:border-amber-500"
+                                >
+                                    <option value="">
+                                        Select a category
+                                    </option>
+
+                                    {categories.map((category) => (
+                                        <option key={category} value={category}>
+                                            {category.replaceAll("-", " ")}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            <div>
+                                <label className="mb-2 block text-sm font-semibold text-stone-700">
+                                    Product Image URL (Optional)
+                                </label>
+
+                                <input
+                                    type="url"
+                                    name="thumbnail"
+                                    value={formData.thumbnail}
+                                    onChange={handleFormChange}
+                                    placeholder="https://example.com/image.jpg"
+                                    className="w-full rounded-xl border border-stone-300 px-4 py-3 outline-none focus:border-amber-500"
+                                />
+                            </div>
+
+                            <div className="sm:col-span-2">
+                                <label className="mb-2 block text-sm font-semibold text-stone-700">
+                                    Description
+                                </label>
+
+                                <textarea
+                                    name="description"
+                                    value={formData.description}
+                                    onChange={handleFormChange}
+                                    placeholder="Describe the product..."
+                                    rows="4"
+                                    required
+                                    className="w-full rounded-xl border border-stone-300 px-4 py-3 outline-none focus:border-amber-500"
+                                />
+                            </div>
+                        </div>
+
+                        <button
+                            type="submit"
+                            disabled={adding}
+                            className="mt-6 rounded-full bg-stone-900 px-8 py-3 font-semibold text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            {adding ? "Adding Product..." : "Save Product"}
+                        </button>
+                    </form>
+                )}
 
                 {/* Search */}
                 <form
@@ -280,8 +541,12 @@ function HomePage() {
 
                                 <button
                                     onClick={() => {
-                                        handleClearSearch();
-                                        handleCategoryChange("");
+                                        setSearchInput("");
+                                        setFilters({
+                                            category: "",
+                                            page: 1,
+                                            search: "",
+                                        });
                                     }}
                                     className="mt-6 rounded-full bg-stone-900 px-6 py-3 text-sm font-semibold text-white transition hover:bg-amber-700"
                                 >
@@ -289,7 +554,11 @@ function HomePage() {
                                 </button>
                             </div>
                         ) : (
-                            <ProductGrid products={products} />
+                            <ProductGrid
+                                products={products}
+                                onDelete={handleDeleteProduct}
+                                deleting={deleting}
+                            />
                         )}
 
                         {/* Pagination */}
@@ -321,6 +590,12 @@ function HomePage() {
                             </div>
                         )}
                     </>
+                )}
+
+                {deleting && (
+                    <p className="mt-5 text-center text-sm text-stone-500">
+                        Processing product deletion...
+                    </p>
                 )}
             </section>
 
