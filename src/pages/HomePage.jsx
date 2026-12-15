@@ -1,0 +1,623 @@
+
+import { useEffect, useState } from "react";
+import { useShopData } from "../hooks/useShopData";
+import {
+    createProduct,
+    deleteProduct,
+} from "../api/products";
+
+import Navbar from "../components/Navbar";
+import ProductGrid from "../components/ProductGrid";
+import Loading from "../components/Loading";
+
+const LIMIT = 12;
+
+const initialForm = {
+    title: "",
+    price: "",
+    category: "",
+    description: "",
+    thumbnail: "",
+};
+
+function getUrlState() {
+    const params = new URLSearchParams(window.location.search);
+
+    const page = Number(params.get("page")) || 1;
+
+    return {
+        category: params.get("category") || "",
+        page: Number.isInteger(page) && page > 0 ? page : 1,
+        search: params.get("search") || "",
+    };
+}
+
+function HomePage() {
+    const [filters, setFilters] = useState(getUrlState);
+
+    const [searchInput, setSearchInput] = useState(
+        () => getUrlState().search
+    );
+
+    const [formData, setFormData] = useState(initialForm);
+    const [showForm, setShowForm] = useState(false);
+    const [adding, setAdding] = useState(false);
+    const [deleting, setDeleting] = useState(false);
+
+    const [mutationMessage, setMutationMessage] = useState("");
+    const [mutationError, setMutationError] = useState("");
+
+    const {
+        products,
+        setProducts,
+        categories,
+        total,
+        setTotal,
+        loading,
+        error,
+    } = useShopData({
+        category: filters.category,
+        page: filters.page,
+        query: filters.search,
+    });
+
+    const totalPages = Math.max(1, Math.ceil(total / LIMIT));
+
+    // Synchronize filters with the URL.
+    useEffect(() => {
+        const params = new URLSearchParams();
+
+        if (filters.category) {
+            params.set("category", filters.category);
+        }
+
+        if (filters.page > 1) {
+            params.set("page", filters.page);
+        }
+
+        if (filters.search) {
+            params.set("search", filters.search);
+        }
+
+        const query = params.toString();
+
+        window.history.replaceState(
+            null,
+            "",
+            query ? `?${query}` : window.location.pathname
+        );
+    }, [filters]);
+
+    // Support browser back and forward navigation.
+    useEffect(() => {
+        function handlePopState() {
+            const urlState = getUrlState();
+
+            setFilters(urlState);
+            setSearchInput(urlState.search);
+        }
+
+        window.addEventListener("popstate", handlePopState);
+
+        return () => {
+            window.removeEventListener("popstate", handlePopState);
+        };
+    }, []);
+
+    // Handle category selection.
+    function handleCategoryChange(category) {
+        setFilters((current) => ({
+            ...current,
+            category,
+            search: "",
+            page: 1,
+        }));
+
+        setSearchInput("");
+    }
+
+    // Handle product search.
+    function handleSearch(event) {
+        event.preventDefault();
+
+        setFilters((current) => ({
+            ...current,
+            category: "",
+            search: searchInput.trim(),
+            page: 1,
+        }));
+    }
+
+    // Clear search.
+    function handleClearSearch() {
+        setSearchInput("");
+
+        setFilters((current) => ({
+            ...current,
+            search: "",
+            page: 1,
+        }));
+    }
+
+    // Handle pagination.
+    function handlePageChange(newPage) {
+        setFilters((current) => ({
+            ...current,
+            page: newPage,
+        }));
+    }
+
+    // Handle form input changes.
+    function handleFormChange(event) {
+        const { name, value } = event.target;
+
+        setFormData((current) => ({
+            ...current,
+            [name]: value,
+        }));
+    }
+
+    // Add a product using the API.
+    async function handleAddProduct(event) {
+        event.preventDefault();
+
+        setAdding(true);
+        setMutationMessage("");
+        setMutationError("");
+
+        const newProduct = {
+            title: formData.title.trim(),
+            price: Number(formData.price),
+            category: formData.category,
+            description: formData.description.trim(),
+            ...(formData.thumbnail.trim() && {
+                thumbnail: formData.thumbnail.trim(),
+            }),
+        };
+
+        try {
+            const createdProduct = await createProduct(newProduct);
+
+            // Show the new product at the top of the list.
+            setProducts((current) => [
+                createdProduct,
+                ...current,
+            ]);
+
+            setTotal((current) => current + 1);
+
+            // Return to the main product list.
+            setFilters({
+                category: "",
+                page: 1,
+                search: "",
+            });
+
+            setSearchInput("");
+            setFormData(initialForm);
+            setShowForm(false);
+
+            setMutationMessage(
+                "Product added successfully!"
+            );
+        } catch (err) {
+            setMutationError(
+                err.message || "Unable to add product. Please try again."
+            );
+        } finally {
+            setAdding(false);
+        }
+    }
+
+    // Delete a product using an optimistic update.
+    async function handleDeleteProduct(productId) {
+        const previousProducts = products;
+        const previousTotal = total;
+
+        setDeleting(true);
+        setMutationMessage("");
+        setMutationError("");
+
+        // Immediately remove the product from the screen.
+        setProducts((current) =>
+            current.filter((product) => product.id !== productId)
+        );
+
+        setTotal((current) => Math.max(0, current - 1));
+
+        try {
+            await deleteProduct(productId);
+
+            setMutationMessage(
+                "Product deleted successfully!"
+            );
+        } catch (err) {
+            // Restore the original list if the request fails.
+            setProducts(previousProducts);
+            setTotal(previousTotal);
+
+            setMutationError(
+                err.message || "Unable to delete product. The product was restored."
+            );
+        } finally {
+            setDeleting(false);
+        }
+    }
+
+    return (
+        <div className="min-h-screen bg-[#faf9f6]">
+            <Navbar />
+
+            {/* Hero */}
+            <section className="mx-auto max-w-7xl px-5 py-20 lg:px-8">
+                <div className="relative overflow-hidden rounded-3xl bg-stone-900 px-8 py-16 text-white sm:px-14 lg:py-24">
+                    <div className="relative z-10 max-w-2xl">
+                        <span className="mb-6 inline-block rounded-full border border-white/20 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-amber-300">
+                            Discover Something New
+                        </span>
+
+                        <h1 className="text-4xl font-black leading-tight sm:text-6xl">
+                            Find Your
+                            <span className="block text-amber-400">
+                                Everyday Essentials.
+                            </span>
+                        </h1>
+
+                        <p className="mt-6 max-w-lg text-base leading-7 text-stone-300">
+                            Explore our collection of carefully selected products.
+                            Quality, simplicity and great finds all in one place.
+                        </p>
+
+                        <a
+                            href="#products"
+                            className="mt-9 inline-flex rounded-full bg-amber-400 px-8 py-3.5 font-bold text-stone-950 transition hover:bg-amber-300"
+                        >
+                            Explore Products →
+                        </a>
+                    </div>
+
+                    <div className="pointer-events-none absolute -right-20 -top-24 h-80 w-80 rounded-full border-[45px] border-white/5 sm:h-[450px] sm:w-[450px]" />
+                </div>
+            </section>
+
+            {/* Products */}
+            <section
+                id="products"
+                className="mx-auto max-w-7xl px-5 pb-24 lg:px-8"
+            >
+                <div className="mb-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
+                    <div>
+                        <p className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-amber-700">
+                            Our Collection
+                        </p>
+
+                        <h2 className="text-3xl font-black text-stone-900 sm:text-4xl">
+                            Featured Products
+                        </h2>
+
+                        <p className="mt-3 text-stone-500">
+                            Discover products selected for you.
+                        </p>
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setShowForm((current) => !current);
+                            setMutationError("");
+                            setMutationMessage("");
+                        }}
+                        className="rounded-full bg-amber-400 px-7 py-3 font-bold text-stone-950 transition hover:bg-amber-300"
+                    >
+                        {showForm ? "Close Form" : "+ Add Product"}
+                    </button>
+                </div>
+
+                {/* Mutation feedback */}
+                {mutationMessage && (
+                    <div className="mb-6 rounded-xl border border-green-200 bg-green-50 p-4 text-sm font-medium text-green-700">
+                        {mutationMessage}
+                    </div>
+                )}
+
+                {mutationError && (
+                    <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-700">
+                        {mutationError}
+                    </div>
+                )}
+
+                {/* Add Product Form */}
+                {showForm && (
+                    <form
+                        onSubmit={handleAddProduct}
+                        className="mb-10 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm sm:p-8"
+                    >
+                        <h3 className="mb-2 text-2xl font-bold text-stone-900">
+                            Add a New Product
+                        </h3>
+
+                        <p className="mb-6 text-sm text-stone-500">
+                            Enter the product details below.
+                        </p>
+
+                        <div className="grid gap-5 sm:grid-cols-2">
+                            <div>
+                                <label className="mb-2 block text-sm font-semibold text-stone-700">
+                                    Product Name
+                                </label>
+
+                                <input
+                                    type="text"
+                                    name="title"
+                                    value={formData.title}
+                                    onChange={handleFormChange}
+                                    placeholder="Enter product name"
+                                    required
+                                    className="w-full rounded-xl border border-stone-300 px-4 py-3 outline-none focus:border-amber-500"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="mb-2 block text-sm font-semibold text-stone-700">
+                                    Price ($)
+                                </label>
+
+                                <input
+                                    type="number"
+                                    name="price"
+                                    value={formData.price}
+                                    onChange={handleFormChange}
+                                    placeholder="Enter price"
+                                    min="0.01"
+                                    step="0.01"
+                                    required
+                                    className="w-full rounded-xl border border-stone-300 px-4 py-3 outline-none focus:border-amber-500"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="mb-2 block text-sm font-semibold text-stone-700">
+                                    Category
+                                </label>
+
+                                <select
+                                    name="category"
+                                    value={formData.category}
+                                    onChange={handleFormChange}
+                                    required
+                                    className="w-full rounded-xl border border-stone-300 bg-white px-4 py-3 capitalize outline-none focus:border-amber-500"
+                                >
+                                    <option value="">
+                                        Select a category
+                                    </option>
+
+                                    {categories.map((category) => (
+                                        <option key={category} value={category}>
+                                            {category.replaceAll("-", " ")}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            <div>
+                                <label className="mb-2 block text-sm font-semibold text-stone-700">
+                                    Product Image URL (Optional)
+                                </label>
+
+                                <input
+                                    type="url"
+                                    name="thumbnail"
+                                    value={formData.thumbnail}
+                                    onChange={handleFormChange}
+                                    placeholder="https://example.com/image.jpg"
+                                    className="w-full rounded-xl border border-stone-300 px-4 py-3 outline-none focus:border-amber-500"
+                                />
+                            </div>
+
+                            <div className="sm:col-span-2">
+                                <label className="mb-2 block text-sm font-semibold text-stone-700">
+                                    Description
+                                </label>
+
+                                <textarea
+                                    name="description"
+                                    value={formData.description}
+                                    onChange={handleFormChange}
+                                    placeholder="Describe the product..."
+                                    rows="4"
+                                    required
+                                    className="w-full rounded-xl border border-stone-300 px-4 py-3 outline-none focus:border-amber-500"
+                                />
+                            </div>
+                        </div>
+
+                        <button
+                            type="submit"
+                            disabled={adding}
+                            className="mt-6 rounded-full bg-stone-900 px-8 py-3 font-semibold text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            {adding ? "Adding Product..." : "Save Product"}
+                        </button>
+                    </form>
+                )}
+
+                {/* Search */}
+                <form
+                    onSubmit={handleSearch}
+                    className="mb-8 flex flex-col gap-3 sm:flex-row"
+                >
+                    <input
+                        type="search"
+                        value={searchInput}
+                        onChange={(event) =>
+                            setSearchInput(event.target.value)
+                        }
+                        placeholder="Search for products..."
+                        className="w-full rounded-full border border-stone-300 bg-white px-6 py-3 text-sm outline-none transition focus:border-amber-500 focus:ring-2 focus:ring-amber-100"
+                    />
+
+                    <button
+                        type="submit"
+                        className="rounded-full bg-stone-900 px-8 py-3 text-sm font-semibold text-white transition hover:bg-amber-700"
+                    >
+                        Search
+                    </button>
+
+                    {filters.search && (
+                        <button
+                            type="button"
+                            onClick={handleClearSearch}
+                            className="rounded-full border border-stone-300 px-6 py-3 text-sm font-semibold text-stone-600 transition hover:bg-stone-100"
+                        >
+                            Clear
+                        </button>
+                    )}
+                </form>
+
+                {/* Category filters */}
+                <div className="mb-8 flex flex-wrap gap-3">
+                    <button
+                        onClick={() => handleCategoryChange("")}
+                        className={`rounded-full px-5 py-2.5 text-sm font-semibold transition ${!filters.category
+                                ? "bg-stone-900 text-white"
+                                : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
+                            }`}
+                    >
+                        All Products
+                    </button>
+
+                    {categories.map((category) => (
+                        <button
+                            key={category}
+                            onClick={() => handleCategoryChange(category)}
+                            className={`rounded-full px-5 py-2.5 text-sm font-semibold capitalize transition ${filters.category === category
+                                    ? "bg-stone-900 text-white"
+                                    : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
+                                }`}
+                        >
+                            {category.replaceAll("-", " ")}
+                        </button>
+                    ))}
+                </div>
+
+                {/* Loading */}
+                {loading && <Loading />}
+
+                {/* Error */}
+                {error && (
+                    <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
+                        <p className="font-semibold text-red-700">
+                            Unable to load products.
+                        </p>
+
+                        <p className="mt-2 text-sm text-red-600">
+                            {error}
+                        </p>
+                    </div>
+                )}
+
+                {/* Product results */}
+                {!loading && !error && (
+                    <>
+                        <div className="mb-6 flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                            <p className="text-sm text-stone-500">
+                                Showing {products.length} of {total} products
+                            </p>
+
+                            <p className="text-sm font-medium text-stone-600">
+                                Page {filters.page} of {totalPages}
+                            </p>
+                        </div>
+
+                        {products.length === 0 ? (
+                            <div className="rounded-2xl border border-stone-200 bg-white px-6 py-16 text-center">
+                                <h3 className="text-xl font-bold text-stone-800">
+                                    No products found
+                                </h3>
+
+                                <p className="mt-2 text-sm text-stone-500">
+                                    Try another search or choose a different category.
+                                </p>
+
+                                <button
+                                    onClick={() => {
+                                        setSearchInput("");
+                                        setFilters({
+                                            category: "",
+                                            page: 1,
+                                            search: "",
+                                        });
+                                    }}
+                                    className="mt-6 rounded-full bg-stone-900 px-6 py-3 text-sm font-semibold text-white transition hover:bg-amber-700"
+                                >
+                                    View All Products
+                                </button>
+                            </div>
+                        ) : (
+                            <ProductGrid
+                                products={products}
+                                onDelete={handleDeleteProduct}
+                                deleting={deleting}
+                            />
+                        )}
+
+                        {/* Pagination */}
+                        {totalPages > 1 && (
+                            <div className="mt-12 flex items-center justify-center gap-4">
+                                <button
+                                    onClick={() =>
+                                        handlePageChange(filters.page - 1)
+                                    }
+                                    disabled={filters.page === 1}
+                                    className="rounded-full border border-stone-300 px-6 py-3 text-sm font-semibold text-stone-700 transition hover:bg-stone-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                    ← Previous
+                                </button>
+
+                                <span className="text-sm font-semibold text-stone-700">
+                                    {filters.page} / {totalPages}
+                                </span>
+
+                                <button
+                                    onClick={() =>
+                                        handlePageChange(filters.page + 1)
+                                    }
+                                    disabled={filters.page >= totalPages}
+                                    className="rounded-full border border-stone-300 px-6 py-3 text-sm font-semibold text-stone-700 transition hover:bg-stone-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                    Next →
+                                </button>
+                            </div>
+                        )}
+                    </>
+                )}
+
+                {deleting && (
+                    <p className="mt-5 text-center text-sm text-stone-500">
+                        Processing product deletion...
+                    </p>
+                )}
+            </section>
+
+            {/* Footer */}
+            <footer
+                id="about"
+                className="bg-stone-900 px-5 py-10 text-center text-stone-300"
+            >
+                <h2 className="text-xl font-black text-white">
+                    MINI<span className="text-amber-400">SHOP.</span>
+                </h2>
+
+                <p className="mt-3 text-sm">
+                    Simple shopping. Great discoveries.
+                </p>
+
+                <p className="mt-6 text-xs text-stone-500">
+                    © {new Date().getFullYear()} MiniShop. All rights reserved.
+                </p>
+            </footer>
+        </div>
+    );
+}
+
+export default HomePage;
