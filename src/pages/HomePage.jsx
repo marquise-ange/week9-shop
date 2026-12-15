@@ -8,7 +8,7 @@ import {
 
 import Navbar from "../components/Navbar";
 import ProductGrid from "../components/ProductGrid";
-import Loading from "../components/Loading";
+import ProductGridSkeleton from "../components/ProductGridSkeleton";
 
 const LIMIT = 12;
 
@@ -479,8 +479,8 @@ function HomePage() {
                     <button
                         onClick={() => handleCategoryChange("")}
                         className={`rounded-full px-5 py-2.5 text-sm font-semibold transition ${!filters.category
-                                ? "bg-stone-900 text-white"
-                                : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
+                            ? "bg-stone-900 text-white"
+                            : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
                             }`}
                     >
                         All Products
@@ -491,8 +491,8 @@ function HomePage() {
                             key={category}
                             onClick={() => handleCategoryChange(category)}
                             className={`rounded-full px-5 py-2.5 text-sm font-semibold capitalize transition ${filters.category === category
-                                    ? "bg-stone-900 text-white"
-                                    : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
+                                ? "bg-stone-900 text-white"
+                                : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
                                 }`}
                         >
                             {category.replaceAll("-", " ")}
@@ -500,8 +500,8 @@ function HomePage() {
                     ))}
                 </div>
 
-                {/* Loading */}
-                {loading && <Loading />}
+                {/* Loading skeletons */}
+                {loading && <ProductGridSkeleton count={8} />}
 
                 {/* Error */}
                 {error && (
