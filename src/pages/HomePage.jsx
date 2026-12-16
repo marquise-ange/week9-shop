@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useShopData } from "../hooks/useShopData";
 import { useDelayedFlag } from "../hooks/useDelayedFlag";
+import ReviewsSection from "../components/ReviewsSection";
 
 import {
     createProduct,
@@ -490,8 +491,8 @@ function HomePage() {
                     <button
                         onClick={() => handleCategoryChange("")}
                         className={`rounded-full px-5 py-2.5 text-sm font-semibold transition ${!filters.category
-                                ? "bg-stone-900 text-white"
-                                : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
+                            ? "bg-stone-900 text-white"
+                            : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
                             }`}
                     >
                         All Products
@@ -502,8 +503,8 @@ function HomePage() {
                             key={category}
                             onClick={() => handleCategoryChange(category)}
                             className={`rounded-full px-5 py-2.5 text-sm font-semibold capitalize transition ${filters.category === category
-                                    ? "bg-stone-900 text-white"
-                                    : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
+                                ? "bg-stone-900 text-white"
+                                : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
                                 }`}
                         >
                             {category.replaceAll("-", " ")}
@@ -578,8 +579,8 @@ function HomePage() {
                         ) : (
                             <div
                                 className={`transition-opacity duration-300 ${isRefreshing
-                                        ? "opacity-50"
-                                        : "opacity-100"
+                                    ? "opacity-50"
+                                    : "opacity-100"
                                     }`}
                                 aria-busy={isRefreshing}
                             >
@@ -632,6 +633,11 @@ function HomePage() {
                     </p>
                 )}
             </section>
+
+            {/* Reviews */}
+            <main className="mx-auto max-w-7xl px-5 py-8">
+                <ReviewsSection />
+            </main>
 
             {/* Footer */}
             <footer
