@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useShopData } from "../hooks/useShopData";
 import { useDelayedFlag } from "../hooks/useDelayedFlag";
 import ReviewsSection from "../components/ReviewsSection";
+import EmptyState from "../components/EmptyState";
 
 import {
     createProduct,
@@ -552,31 +553,40 @@ function HomePage() {
                             </p>
                         </div>
 
+
+
                         {products.length === 0 ? (
-                            <div className="rounded-2xl border border-stone-200 bg-white px-6 py-16 text-center">
-                                <h3 className="text-xl font-bold text-stone-800">
-                                    No products found
-                                </h3>
-
-                                <p className="mt-2 text-sm text-stone-500">
-                                    Try another search or choose a different category.
-                                </p>
-
-                                <button
-                                    onClick={() => {
+                            <EmptyState
+                                type={filters.search ? "search" : "empty"}
+                                title={
+                                    filters.search
+                                        ? "No products found"
+                                        : "Your collection is empty"
+                                }
+                                message={
+                                    filters.search
+                                        ? "Try another search or choose a different category."
+                                        : "There are no products to display yet. Add your first product to get started!"
+                                }
+                                actionLabel={
+                                    filters.search ? "View All Products" : "Add First Product"
+                                }
+                                onAction={() => {
+                                    if (filters.search) {
                                         setSearchInput("");
                                         setFilters({
                                             category: "",
                                             page: 1,
                                             search: "",
                                         });
-                                    }}
-                                    className="mt-6 rounded-full bg-stone-900 px-6 py-3 text-sm font-semibold text-white transition hover:bg-amber-700"
-                                >
-                                    View All Products
-                                </button>
-                            </div>
+                                    } else {
+                                        setShowForm(true);
+                                    }
+                                }}
+                            />
                         ) : (
+
+
                             <div
                                 className={`transition-opacity duration-300 ${isRefreshing
                                     ? "opacity-50"
@@ -588,6 +598,16 @@ function HomePage() {
                                     products={products}
                                     onDelete={handleDeleteProduct}
                                     deleting={deleting}
+                                />
+                            </div>
+                        )}
+                        {/* Done State */}
+                        {products.length > 0 && !loading && !error && (
+                            <div className="mt-10">
+                                <EmptyState
+                                    type="done"
+                                    title="You're all caught up!"
+                                    message="Your product collection is up to date. Keep exploring and discovering great products!"
                                 />
                             </div>
                         )}
