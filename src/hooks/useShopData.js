@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 
 import {
     fetchProducts,
@@ -21,6 +21,12 @@ export function useShopData({
     const [loading, setLoading] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [error, setError] = useState(null);
+    const [retryCount, setRetryCount] = useState(0);
+
+    // Retry the API request.
+    const refetch = useCallback(() => {
+        setRetryCount((previous) => previous + 1);
+    }, []);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -28,6 +34,7 @@ export function useShopData({
         async function loadShopData() {
             const hasPreviousProducts = products.length > 0;
 
+            // Show the appropriate loading state.
             setLoading(!hasPreviousProducts);
             setIsRefreshing(hasPreviousProducts);
             setError(null);
@@ -58,7 +65,7 @@ export function useShopData({
                     });
                 }
 
-                // Load products and categories simultaneously.
+                // Fetch products and categories simultaneously.
                 const [productData, categoryData] = await Promise.all([
                     productRequest,
                     fetchCategories({
@@ -73,7 +80,9 @@ export function useShopData({
             } catch (err) {
                 if (controller.signal.aborted) return;
 
-                setError(err.message || "Unable to load shop data.");
+                setError(
+                    err.message || "Unable to load shop data."
+                );
 
             } finally {
                 if (!controller.signal.aborted) {
@@ -87,7 +96,7 @@ export function useShopData({
 
         return () => controller.abort();
 
-    }, [category, page, query]);
+    }, [category, page, query, retryCount]);
 
     return {
         products,
@@ -98,5 +107,6 @@ export function useShopData({
         loading,
         isRefreshing,
         error,
+        refetch,
     };
 }

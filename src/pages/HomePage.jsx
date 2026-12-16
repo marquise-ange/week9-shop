@@ -11,6 +11,7 @@ import {
 import Navbar from "../components/Navbar";
 import ProductGrid from "../components/ProductGrid";
 import ProductGridSkeleton from "../components/ProductGridSkeleton";
+import ErrorState from "../components/ErrorState";
 
 const LIMIT = 12;
 
@@ -58,6 +59,7 @@ function HomePage() {
         loading,
         isRefreshing,
         error,
+        refetch,
     } = useShopData({
         category: filters.category,
         page: filters.page,
@@ -317,13 +319,20 @@ function HomePage() {
 
                 {/* Mutation feedback */}
                 {mutationMessage && (
-                    <div className="mb-6 rounded-xl border border-green-200 bg-green-50 p-4 text-sm font-medium text-green-700">
+                    <div
+                        role="status"
+                        aria-live="polite"
+                        className="mb-6 rounded-xl border border-green-200 bg-green-50 p-4 text-sm font-medium text-green-700"
+                    >
                         {mutationMessage}
                     </div>
                 )}
 
                 {mutationError && (
-                    <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-700">
+                    <div
+                        role="alert"
+                        className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-700"
+                    >
                         {mutationError}
                     </div>
                 )}
@@ -481,8 +490,8 @@ function HomePage() {
                     <button
                         onClick={() => handleCategoryChange("")}
                         className={`rounded-full px-5 py-2.5 text-sm font-semibold transition ${!filters.category
-                            ? "bg-stone-900 text-white"
-                            : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
+                                ? "bg-stone-900 text-white"
+                                : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
                             }`}
                     >
                         All Products
@@ -493,8 +502,8 @@ function HomePage() {
                             key={category}
                             onClick={() => handleCategoryChange(category)}
                             className={`rounded-full px-5 py-2.5 text-sm font-semibold capitalize transition ${filters.category === category
-                                ? "bg-stone-900 text-white"
-                                : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
+                                    ? "bg-stone-900 text-white"
+                                    : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
                                 }`}
                         >
                             {category.replaceAll("-", " ")}
@@ -512,22 +521,21 @@ function HomePage() {
                         aria-live="polite"
                         className="mb-5 flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm font-medium text-amber-800"
                     >
-                        <span className="h-4 w-4 animate-spin rounded-full border-2 border-amber-600 border-t-transparent" />
+                        <span
+                            aria-hidden="true"
+                            className="h-4 w-4 animate-spin rounded-full border-2 border-amber-600 border-t-transparent"
+                        />
                         Updating products...
                     </div>
                 )}
 
-                {/* Error */}
-                {error && (
-                    <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
-                        <p className="font-semibold text-red-700">
-                            Unable to load products.
-                        </p>
-
-                        <p className="mt-2 text-sm text-red-600">
-                            {error}
-                        </p>
-                    </div>
+                {/* Error State */}
+                {error && !loading && (
+                    <ErrorState
+                        title="Unable to load products"
+                        message={error}
+                        onRetry={refetch}
+                    />
                 )}
 
                 {/* Product results */}
@@ -615,7 +623,11 @@ function HomePage() {
                 )}
 
                 {deleting && (
-                    <p className="mt-5 text-center text-sm text-stone-500">
+                    <p
+                        role="status"
+                        aria-live="polite"
+                        className="mt-5 text-center text-sm text-stone-500"
+                    >
                         Processing product deletion...
                     </p>
                 )}
