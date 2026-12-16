@@ -56,6 +56,7 @@ function HomePage() {
         total,
         setTotal,
         loading,
+        isRefreshing,
         error,
     } = useShopData({
         category: filters.category,
@@ -63,7 +64,7 @@ function HomePage() {
         query: filters.search,
     });
 
-    // Delay the loading indicator to prevent flickering.
+    // Delay the initial loading indicator to prevent flickering.
     const showLoading = useDelayedFlag(loading, 300);
 
     const totalPages = Math.max(1, Math.ceil(total / LIMIT));
@@ -183,7 +184,6 @@ function HomePage() {
         try {
             const createdProduct = await createProduct(newProduct);
 
-            // Show the new product at the top of the list.
             setProducts((current) => [
                 createdProduct,
                 ...current,
@@ -191,7 +191,6 @@ function HomePage() {
 
             setTotal((current) => current + 1);
 
-            // Return to the main product list.
             setFilters({
                 category: "",
                 page: 1,
@@ -223,7 +222,6 @@ function HomePage() {
         setMutationMessage("");
         setMutationError("");
 
-        // Immediately remove the product from the screen.
         setProducts((current) =>
             current.filter((product) => product.id !== productId)
         );
@@ -237,7 +235,6 @@ function HomePage() {
                 "Product deleted successfully!"
             );
         } catch (err) {
-            // Restore the original list if the request fails.
             setProducts(previousProducts);
             setTotal(previousTotal);
 
@@ -505,8 +502,20 @@ function HomePage() {
                     ))}
                 </div>
 
-                {/* Loading skeletons */}
+                {/* Initial loading skeletons */}
                 {showLoading && <ProductGridSkeleton count={8} />}
+
+                {/* Refreshing indicator */}
+                {isRefreshing && (
+                    <div
+                        role="status"
+                        aria-live="polite"
+                        className="mb-5 flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm font-medium text-amber-800"
+                    >
+                        <span className="h-4 w-4 animate-spin rounded-full border-2 border-amber-600 border-t-transparent" />
+                        Updating products...
+                    </div>
+                )}
 
                 {/* Error */}
                 {error && (
@@ -559,11 +568,19 @@ function HomePage() {
                                 </button>
                             </div>
                         ) : (
-                            <ProductGrid
-                                products={products}
-                                onDelete={handleDeleteProduct}
-                                deleting={deleting}
-                            />
+                            <div
+                                className={`transition-opacity duration-300 ${isRefreshing
+                                        ? "opacity-50"
+                                        : "opacity-100"
+                                    }`}
+                                aria-busy={isRefreshing}
+                            >
+                                <ProductGrid
+                                    products={products}
+                                    onDelete={handleDeleteProduct}
+                                    deleting={deleting}
+                                />
+                            </div>
                         )}
 
                         {/* Pagination */}

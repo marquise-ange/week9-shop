@@ -19,13 +19,17 @@ export function useShopData({
     const [categories, setCategories] = useState([]);
     const [total, setTotal] = useState(0);
     const [loading, setLoading] = useState(true);
+    const [isRefreshing, setIsRefreshing] = useState(false);
     const [error, setError] = useState(null);
 
     useEffect(() => {
         const controller = new AbortController();
 
         async function loadShopData() {
-            setLoading(true);
+            const hasPreviousProducts = products.length > 0;
+
+            setLoading(!hasPreviousProducts);
+            setIsRefreshing(hasPreviousProducts);
             setError(null);
 
             const skip = (page - 1) * LIMIT;
@@ -74,6 +78,7 @@ export function useShopData({
             } finally {
                 if (!controller.signal.aborted) {
                     setLoading(false);
+                    setIsRefreshing(false);
                 }
             }
         }
@@ -91,6 +96,7 @@ export function useShopData({
         total,
         setTotal,
         loading,
+        isRefreshing,
         error,
     };
 }
