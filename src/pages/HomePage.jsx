@@ -1,6 +1,10 @@
 
 import { useEffect, useState } from "react";
 import { useShopData } from "../hooks/useShopData";
+import { useDelayedFlag } from "../hooks/useDelayedFlag";
+import ReviewsSection from "../components/ReviewsSection";
+import EmptyState from "../components/EmptyState";
+
 import {
     createProduct,
     deleteProduct,
@@ -9,6 +13,7 @@ import {
 import Navbar from "../components/Navbar";
 import ProductGrid from "../components/ProductGrid";
 import ProductGridSkeleton from "../components/ProductGridSkeleton";
+import ErrorState from "../components/ErrorState";
 
 const LIMIT = 12;
 
@@ -54,12 +59,17 @@ function HomePage() {
         total,
         setTotal,
         loading,
+        isRefreshing,
         error,
+        refetch,
     } = useShopData({
         category: filters.category,
         page: filters.page,
         query: filters.search,
     });
+
+    // Delay the initial loading indicator to prevent flickering.
+    const showLoading = useDelayedFlag(loading, 300);
 
     const totalPages = Math.max(1, Math.ceil(total / LIMIT));
 
@@ -178,7 +188,6 @@ function HomePage() {
         try {
             const createdProduct = await createProduct(newProduct);
 
-            // Show the new product at the top of the list.
             setProducts((current) => [
                 createdProduct,
                 ...current,
@@ -186,7 +195,6 @@ function HomePage() {
 
             setTotal((current) => current + 1);
 
-            // Return to the main product list.
             setFilters({
                 category: "",
                 page: 1,
@@ -218,7 +226,6 @@ function HomePage() {
         setMutationMessage("");
         setMutationError("");
 
-        // Immediately remove the product from the screen.
         setProducts((current) =>
             current.filter((product) => product.id !== productId)
         );
@@ -232,7 +239,6 @@ function HomePage() {
                 "Product deleted successfully!"
             );
         } catch (err) {
-            // Restore the original list if the request fails.
             setProducts(previousProducts);
             setTotal(previousTotal);
 
@@ -315,13 +321,20 @@ function HomePage() {
 
                 {/* Mutation feedback */}
                 {mutationMessage && (
-                    <div className="mb-6 rounded-xl border border-green-200 bg-green-50 p-4 text-sm font-medium text-green-700">
+                    <div
+                        role="status"
+                        aria-live="polite"
+                        className="mb-6 rounded-xl border border-green-200 bg-green-50 p-4 text-sm font-medium text-green-700"
+                    >
                         {mutationMessage}
                     </div>
                 )}
 
                 {mutationError && (
-                    <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-700">
+                    <div
+                        role="alert"
+                        className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-700"
+                    >
                         {mutationError}
                     </div>
                 )}
@@ -500,20 +513,31 @@ function HomePage() {
                     ))}
                 </div>
 
-                {/* Loading skeletons */}
-                {loading && <ProductGridSkeleton count={8} />}
+                {/* Initial loading skeletons */}
+                {showLoading && <ProductGridSkeleton count={8} />}
 
-                {/* Error */}
-                {error && (
-                    <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
-                        <p className="font-semibold text-red-700">
-                            Unable to load products.
-                        </p>
-
-                        <p className="mt-2 text-sm text-red-600">
-                            {error}
-                        </p>
+                {/* Refreshing indicator */}
+                {isRefreshing && (
+                    <div
+                        role="status"
+                        aria-live="polite"
+                        className="mb-5 flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm font-medium text-amber-800"
+                    >
+                        <span
+                            aria-hidden="true"
+                            className="h-4 w-4 animate-spin rounded-full border-2 border-amber-600 border-t-transparent"
+                        />
+                        Updating products...
                     </div>
+                )}
+
+                {/* Error State */}
+                {error && !loading && (
+                    <ErrorState
+                        title="Unable to load products"
+                        message={error}
+                        onRetry={refetch}
+                    />
                 )}
 
                 {/* Product results */}
@@ -529,36 +553,63 @@ function HomePage() {
                             </p>
                         </div>
 
+
+
                         {products.length === 0 ? (
-                            <div className="rounded-2xl border border-stone-200 bg-white px-6 py-16 text-center">
-                                <h3 className="text-xl font-bold text-stone-800">
-                                    No products found
-                                </h3>
-
-                                <p className="mt-2 text-sm text-stone-500">
-                                    Try another search or choose a different category.
-                                </p>
-
-                                <button
-                                    onClick={() => {
+                            <EmptyState
+                                type={filters.search ? "search" : "empty"}
+                                title={
+                                    filters.search
+                                        ? "No products found"
+                                        : "Your collection is empty"
+                                }
+                                message={
+                                    filters.search
+                                        ? "Try another search or choose a different category."
+                                        : "There are no products to display yet. Add your first product to get started!"
+                                }
+                                actionLabel={
+                                    filters.search ? "View All Products" : "Add First Product"
+                                }
+                                onAction={() => {
+                                    if (filters.search) {
                                         setSearchInput("");
                                         setFilters({
                                             category: "",
                                             page: 1,
                                             search: "",
                                         });
-                                    }}
-                                    className="mt-6 rounded-full bg-stone-900 px-6 py-3 text-sm font-semibold text-white transition hover:bg-amber-700"
-                                >
-                                    View All Products
-                                </button>
-                            </div>
-                        ) : (
-                            <ProductGrid
-                                products={products}
-                                onDelete={handleDeleteProduct}
-                                deleting={deleting}
+                                    } else {
+                                        setShowForm(true);
+                                    }
+                                }}
                             />
+                        ) : (
+
+
+                            <div
+                                className={`transition-opacity duration-300 ${isRefreshing
+                                    ? "opacity-50"
+                                    : "opacity-100"
+                                    }`}
+                                aria-busy={isRefreshing}
+                            >
+                                <ProductGrid
+                                    products={products}
+                                    onDelete={handleDeleteProduct}
+                                    deleting={deleting}
+                                />
+                            </div>
+                        )}
+                        {/* Done State */}
+                        {products.length > 0 && !loading && !error && (
+                            <div className="mt-10">
+                                <EmptyState
+                                    type="done"
+                                    title="You're all caught up!"
+                                    message="Your product collection is up to date. Keep exploring and discovering great products!"
+                                />
+                            </div>
                         )}
 
                         {/* Pagination */}
@@ -593,11 +644,20 @@ function HomePage() {
                 )}
 
                 {deleting && (
-                    <p className="mt-5 text-center text-sm text-stone-500">
+                    <p
+                        role="status"
+                        aria-live="polite"
+                        className="mt-5 text-center text-sm text-stone-500"
+                    >
                         Processing product deletion...
                     </p>
                 )}
             </section>
+
+            {/* Reviews */}
+            <main className="mx-auto max-w-7xl px-5 py-8">
+                <ReviewsSection />
+            </main>
 
             {/* Footer */}
             <footer
