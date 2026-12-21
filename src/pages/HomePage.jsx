@@ -1,6 +1,16 @@
 
 import { useEffect, useState } from "react";
-import { useShopData } from "../hooks/useShopData";
+
+import {
+    useShopData,
+    productKeys,
+} from "../hooks/useShopData";
+
+import {
+    useMutation,
+    useQueryClient,
+} from "@tanstack/react-query";
+
 import { useDelayedFlag } from "../hooks/useDelayedFlag";
 import ReviewsSection from "../components/ReviewsSection";
 import EmptyState from "../components/EmptyState";
@@ -38,6 +48,8 @@ function getUrlState() {
 }
 
 function HomePage() {
+    const queryClient = useQueryClient();
+
     const [filters, setFilters] = useState(getUrlState);
 
     const [searchInput, setSearchInput] = useState(
@@ -46,7 +58,6 @@ function HomePage() {
 
     const [formData, setFormData] = useState(initialForm);
     const [showForm, setShowForm] = useState(false);
-    const [adding, setAdding] = useState(false);
     const [deleting, setDeleting] = useState(false);
 
     const [mutationMessage, setMutationMessage] = useState("");
@@ -66,6 +77,57 @@ function HomePage() {
         category: filters.category,
         page: filters.page,
         query: filters.search,
+    });
+
+    // Add product using TanStack Query.
+    const addProductMutation = useMutation({
+        mutationFn: createProduct,
+
+        onSuccess: (createdProduct) => {
+            const allProductsKey = productKeys.list({
+                category: "",
+                page: 1,
+                query: "",
+            });
+
+            queryClient.setQueryData(allProductsKey, (current) => {
+                if (!current) {
+                    return {
+                        products: [createdProduct],
+                        total: 1,
+                        skip: 0,
+                        limit: LIMIT,
+                    };
+                }
+
+                return {
+                    ...current,
+                    products: [
+                        createdProduct,
+                        ...current.products,
+                    ],
+                    total: current.total + 1,
+                };
+            });
+
+            setFilters({
+                category: "",
+                page: 1,
+                search: "",
+            });
+
+            setSearchInput("");
+            setFormData(initialForm);
+            setShowForm(false);
+
+            setMutationMessage("Product added successfully!");
+        },
+
+        onError: (err) => {
+            setMutationError(
+                err.message || "Unable to add product. Please try again."
+            );
+        },
     });
 
     // Delay the initial loading indicator to prevent flickering.
@@ -167,11 +229,10 @@ function HomePage() {
         }));
     }
 
-    // Add a product using the API.
-    async function handleAddProduct(event) {
+    // Add a product using TanStack Query mutation.
+    function handleAddProduct(event) {
         event.preventDefault();
 
-        setAdding(true);
         setMutationMessage("");
         setMutationError("");
 
@@ -185,36 +246,7 @@ function HomePage() {
             }),
         };
 
-        try {
-            const createdProduct = await createProduct(newProduct);
-
-            setProducts((current) => [
-                createdProduct,
-                ...current,
-            ]);
-
-            setTotal((current) => current + 1);
-
-            setFilters({
-                category: "",
-                page: 1,
-                search: "",
-            });
-
-            setSearchInput("");
-            setFormData(initialForm);
-            setShowForm(false);
-
-            setMutationMessage(
-                "Product added successfully!"
-            );
-        } catch (err) {
-            setMutationError(
-                err.message || "Unable to add product. Please try again."
-            );
-        } finally {
-            setAdding(false);
-        }
+        addProductMutation.mutate(newProduct);
     }
 
     // Delete a product using an optimistic update.
@@ -446,10 +478,12 @@ function HomePage() {
 
                         <button
                             type="submit"
-                            disabled={adding}
+                            disabled={addProductMutation.isPending}
                             className="mt-6 rounded-full bg-stone-900 px-8 py-3 font-semibold text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
                         >
-                            {adding ? "Adding Product..." : "Save Product"}
+                            {addProductMutation.isPending
+                                ? "Adding Product..."
+                                : "Save Product"}
                         </button>
                     </form>
                 )}
@@ -492,8 +526,8 @@ function HomePage() {
                     <button
                         onClick={() => handleCategoryChange("")}
                         className={`rounded-full px-5 py-2.5 text-sm font-semibold transition ${!filters.category
-                            ? "bg-stone-900 text-white"
-                            : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
+                                ? "bg-stone-900 text-white"
+                                : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
                             }`}
                     >
                         All Products
@@ -504,8 +538,8 @@ function HomePage() {
                             key={category}
                             onClick={() => handleCategoryChange(category)}
                             className={`rounded-full px-5 py-2.5 text-sm font-semibold capitalize transition ${filters.category === category
-                                ? "bg-stone-900 text-white"
-                                : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
+                                    ? "bg-stone-900 text-white"
+                                    : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
                                 }`}
                         >
                             {category.replaceAll("-", " ")}
@@ -553,8 +587,6 @@ function HomePage() {
                             </p>
                         </div>
 
-
-
                         {products.length === 0 ? (
                             <EmptyState
                                 type={filters.search ? "search" : "empty"}
@@ -569,7 +601,9 @@ function HomePage() {
                                         : "There are no products to display yet. Add your first product to get started!"
                                 }
                                 actionLabel={
-                                    filters.search ? "View All Products" : "Add First Product"
+                                    filters.search
+                                        ? "View All Products"
+                                        : "Add First Product"
                                 }
                                 onAction={() => {
                                     if (filters.search) {
@@ -585,12 +619,10 @@ function HomePage() {
                                 }}
                             />
                         ) : (
-
-
                             <div
                                 className={`transition-opacity duration-300 ${isRefreshing
-                                    ? "opacity-50"
-                                    : "opacity-100"
+                                        ? "opacity-50"
+                                        : "opacity-100"
                                     }`}
                                 aria-busy={isRefreshing}
                             >
@@ -601,6 +633,7 @@ function HomePage() {
                                 />
                             </div>
                         )}
+
                         {/* Done State */}
                         {products.length > 0 && !loading && !error && (
                             <div className="mt-10">

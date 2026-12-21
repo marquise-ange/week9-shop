@@ -1,5 +1,9 @@
 
-import { useEffect, useState, useCallback } from "react";
+import {
+    keepPreviousData,
+    useQuery,
+    useQueryClient,
+} from "@tanstack/react-query";
 
 import {
     fetchProducts,
@@ -10,103 +14,131 @@ import {
 
 const LIMIT = 12;
 
+// Centralized query keys
+export const productKeys = {
+    all: ["products"],
+    lists: () => [...productKeys.all, "list"],
+    list: (filters) => [...productKeys.lists(), filters],
+    categories: () => ["categories"],
+};
+
 export function useShopData({
     category = "",
     page = 1,
     query = "",
 } = {}) {
-    const [products, setProducts] = useState([]);
-    const [categories, setCategories] = useState([]);
-    const [total, setTotal] = useState(0);
-    const [loading, setLoading] = useState(true);
-    const [isRefreshing, setIsRefreshing] = useState(false);
-    const [error, setError] = useState(null);
-    const [retryCount, setRetryCount] = useState(0);
+    const queryClient = useQueryClient();
 
-    // Retry the API request.
-    const refetch = useCallback(() => {
-        setRetryCount((previous) => previous + 1);
-    }, []);
+    const filters = {
+        category,
+        page,
+        query: query.trim(),
+    };
 
-    useEffect(() => {
-        const controller = new AbortController();
+    const skip = (page - 1) * LIMIT;
 
-        async function loadShopData() {
-            const hasPreviousProducts = products.length > 0;
+    // Fetch products with TanStack Query
+    const productsQuery = useQuery({
+        queryKey: productKeys.list(filters),
 
-            // Show the appropriate loading state.
-            setLoading(!hasPreviousProducts);
-            setIsRefreshing(hasPreviousProducts);
-            setError(null);
-
-            const skip = (page - 1) * LIMIT;
-
-            try {
-                let productRequest;
-
-                // Search takes priority over category filtering.
-                if (query.trim()) {
-                    productRequest = searchProducts(query, {
-                        limit: LIMIT,
-                        skip,
-                        signal: controller.signal,
-                    });
-                } else if (category) {
-                    productRequest = fetchProductsByCategory(category, {
-                        limit: LIMIT,
-                        skip,
-                        signal: controller.signal,
-                    });
-                } else {
-                    productRequest = fetchProducts({
-                        limit: LIMIT,
-                        skip,
-                        signal: controller.signal,
-                    });
-                }
-
-                // Fetch products and categories simultaneously.
-                const [productData, categoryData] = await Promise.all([
-                    productRequest,
-                    fetchCategories({
-                        signal: controller.signal,
-                    }),
-                ]);
-
-                setProducts(productData.products);
-                setTotal(productData.total);
-                setCategories(categoryData);
-
-            } catch (err) {
-                if (controller.signal.aborted) return;
-
-                setError(
-                    err.message || "Unable to load shop data."
-                );
-
-            } finally {
-                if (!controller.signal.aborted) {
-                    setLoading(false);
-                    setIsRefreshing(false);
-                }
+        queryFn: ({ signal }) => {
+            if (filters.query) {
+                return searchProducts(filters.query, {
+                    limit: LIMIT,
+                    skip,
+                    signal,
+                });
             }
-        }
 
-        loadShopData();
+            if (category) {
+                return fetchProductsByCategory(category, {
+                    limit: LIMIT,
+                    skip,
+                    signal,
+                });
+            }
 
-        return () => controller.abort();
+            return fetchProducts({
+                limit: LIMIT,
+                skip,
+                signal,
+            });
+        },
 
-    }, [category, page, query, retryCount]);
+        placeholderData: keepPreviousData,
+    });
+
+    // Fetch categories independently
+    const categoriesQuery = useQuery({
+        queryKey: productKeys.categories(),
+
+        queryFn: ({ signal }) => fetchCategories({ signal }),
+
+        staleTime: 5 * 60 * 1000,
+    });
+
+    const productData = productsQuery.data;
+
+    // Temporary cache setters to keep existing HomePage working.
+    // We will replace these with useMutation next.
+    function setProducts(updater) {
+        queryClient.setQueryData(
+            productKeys.list(filters),
+            (current) => {
+                if (!current) return current;
+
+                const nextProducts =
+                    typeof updater === "function"
+                        ? updater(current.products)
+                        : updater;
+
+                return {
+                    ...current,
+                    products: nextProducts,
+                };
+            }
+        );
+    }
+
+    function setTotal(updater) {
+        queryClient.setQueryData(
+            productKeys.list(filters),
+            (current) => {
+                if (!current) return current;
+
+                const nextTotal =
+                    typeof updater === "function"
+                        ? updater(current.total)
+                        : updater;
+
+                return {
+                    ...current,
+                    total: nextTotal,
+                };
+            }
+        );
+    }
 
     return {
-        products,
+        products: productData?.products ?? [],
         setProducts,
-        categories,
-        total,
+
+        categories: categoriesQuery.data ?? [],
+
+        total: productData?.total ?? 0,
         setTotal,
-        loading,
-        isRefreshing,
-        error,
-        refetch,
+
+        loading:
+            productsQuery.isPending ||
+            categoriesQuery.isPending,
+
+        isRefreshing: productsQuery.isFetching &&
+            !productsQuery.isPending,
+
+        error: productsQuery.error?.message ||
+            categoriesQuery.error?.message ||
+            null,
+
+        refetch: productsQuery.refetch,
     };
 }
