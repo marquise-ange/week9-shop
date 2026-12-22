@@ -33,6 +33,11 @@ import {
     searchProducts,
 } from "../api/products";
 
+import {
+    saveFavoriteStatus,
+    withFavoriteStatusList,
+} from "../lib/favorites";
+
 const LIMIT = 12;
 
 const initialForm = {
@@ -136,9 +141,14 @@ function HomePage() {
             queryClient.setQueryData(
                 allProductsKey,
                 (current) => {
+                    const product = {
+                        ...createdProduct,
+                        isFavorite: false,
+                    };
+
                     if (!current) {
                         return {
-                            products: [createdProduct],
+                            products: [product],
                             total: 1,
                             skip: 0,
                             limit: LIMIT,
@@ -148,7 +158,7 @@ function HomePage() {
                     return {
                         ...current,
                         products: [
-                            createdProduct,
+                            product,
                             ...current.products,
                         ],
                         total: current.total + 1,
@@ -254,6 +264,152 @@ function HomePage() {
         },
     });
 
+    // Favourite mutation with optimistic updates
+    const favoriteMutation = useMutation({
+        mutationFn: async ({ productId, isFavorite }) => {
+            if (!navigator.onLine) {
+                throw new Error(
+                    "You are offline. Please try again."
+                );
+            }
+
+            saveFavoriteStatus(productId, isFavorite);
+
+            return { productId, isFavorite };
+        },
+
+        onMutate: async ({ productId, isFavorite }) => {
+            // Cancel ongoing requests
+            await Promise.all([
+                queryClient.cancelQueries({
+                    queryKey: productKeys.lists(),
+                }),
+
+                queryClient.cancelQueries({
+                    queryKey: productKeys.details(),
+                }),
+            ]);
+
+            // Save previous cache data for rollback
+            const previousLists =
+                queryClient.getQueriesData({
+                    queryKey: productKeys.lists(),
+                });
+
+            const previousDetails =
+                queryClient.getQueriesData({
+                    queryKey: productKeys.details(),
+                });
+
+            // Update all product lists immediately
+            queryClient.setQueriesData(
+                {
+                    queryKey: productKeys.lists(),
+                },
+
+                (current) => {
+                    if (!current?.products) return current;
+
+                    return {
+                        ...current,
+
+                        products: current.products.map(
+                            (product) =>
+                                product.id === productId
+                                    ? {
+                                        ...product,
+                                        isFavorite,
+                                    }
+                                    : product
+                        ),
+                    };
+                }
+            );
+
+            // Update product details immediately
+            queryClient.setQueriesData(
+                {
+                    queryKey: productKeys.details(),
+                },
+
+                (current) => {
+                    if (
+                        !current ||
+                        current.id !== productId
+                    ) {
+                        return current;
+                    }
+
+                    return {
+                        ...current,
+                        isFavorite,
+                    };
+                }
+            );
+
+            return {
+                previousLists,
+                previousDetails,
+            };
+        },
+
+        // Roll back if the mutation fails
+        onError: (err, variables, context) => {
+            context?.previousLists?.forEach(
+                ([key, data]) => {
+                    queryClient.setQueryData(key, data);
+                }
+            );
+
+            context?.previousDetails?.forEach(
+                ([key, data]) => {
+                    queryClient.setQueryData(key, data);
+                }
+            );
+
+            setMutationError(
+                err.message ||
+                "Unable to update favourite."
+            );
+        },
+
+        onSuccess: () => {
+            setMutationMessage(
+                "Favourite updated successfully!"
+            );
+
+            setMutationError("");
+        },
+
+        // Refresh cached data after mutation
+        onSettled: () => {
+            queryClient.invalidateQueries({
+                queryKey: productKeys.lists(),
+            });
+
+            queryClient.invalidateQueries({
+                queryKey: productKeys.details(),
+            });
+        },
+    });
+
+    // Toggle favourite status
+    function handleToggleFavorite(productId) {
+        const product = products.find(
+            (item) => item.id === productId
+        );
+
+        if (!product) return;
+
+        setMutationMessage("");
+        setMutationError("");
+
+        favoriteMutation.mutate({
+            productId,
+            isFavorite: !product.isFavorite,
+        });
+    }
+
     // Initial loading indicator
     const showLoading = useDelayedFlag(loading, 300);
 
@@ -264,7 +420,11 @@ function HomePage() {
 
     // Keep page within valid range if results change
     useEffect(() => {
-        if (!loading && !isPlaceholderData && filters.page > totalPages) {
+        if (
+            !loading &&
+            !isPlaceholderData &&
+            filters.page > totalPages
+        ) {
             setFilters((current) => ({
                 ...current,
                 page: totalPages,
@@ -302,7 +462,6 @@ function HomePage() {
         const currentUrl =
             `${window.location.pathname}${window.location.search}`;
 
-        // Avoid unnecessary history changes
         if (currentUrl !== nextUrl) {
             window.history.replaceState(
                 null,
@@ -357,9 +516,11 @@ function HomePage() {
         queryClient.prefetchQuery({
             queryKey: productKeys.list(nextFilters),
 
-            queryFn: ({ signal }) => {
+            queryFn: async ({ signal }) => {
+                let data;
+
                 if (nextFilters.query) {
-                    return searchProducts(
+                    data = await searchProducts(
                         nextFilters.query,
                         {
                             limit: LIMIT,
@@ -367,10 +528,8 @@ function HomePage() {
                             signal,
                         }
                     );
-                }
-
-                if (nextFilters.category) {
-                    return fetchProductsByCategory(
+                } else if (nextFilters.category) {
+                    data = await fetchProductsByCategory(
                         nextFilters.category,
                         {
                             limit: LIMIT,
@@ -378,13 +537,15 @@ function HomePage() {
                             signal,
                         }
                     );
+                } else {
+                    data = await fetchProducts({
+                        limit: LIMIT,
+                        skip,
+                        signal,
+                    });
                 }
 
-                return fetchProducts({
-                    limit: LIMIT,
-                    skip,
-                    signal,
-                });
+                return withFavoriteStatusList(data);
             },
         });
     }, [
@@ -844,8 +1005,8 @@ function HomePage() {
                         type="button"
                         onClick={() => handleCategoryChange("")}
                         className={`rounded-full px-5 py-2.5 text-sm font-semibold transition ${!filters.category
-                                ? "bg-stone-900 text-white"
-                                : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
+                            ? "bg-stone-900 text-white"
+                            : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
                             }`}
                     >
                         All Products
@@ -857,8 +1018,8 @@ function HomePage() {
                             key={category}
                             onClick={() => handleCategoryChange(category)}
                             className={`rounded-full px-5 py-2.5 text-sm font-semibold capitalize transition ${filters.category === category
-                                    ? "bg-stone-900 text-white"
-                                    : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
+                                ? "bg-stone-900 text-white"
+                                : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500"
                                 }`}
                         >
                             {category.replaceAll("-", " ")}
@@ -952,8 +1113,8 @@ function HomePage() {
                         ) : (
                             <div
                                 className={`transition-opacity duration-300 ${isPlaceholderData || isRefreshing
-                                        ? "opacity-50"
-                                        : "opacity-100"
+                                    ? "opacity-50"
+                                    : "opacity-100"
                                     }`}
                                 aria-busy={
                                     isPlaceholderData || isRefreshing
@@ -964,6 +1125,8 @@ function HomePage() {
                                     onDelete={handleDeleteProduct}
                                     deleting={deleteProductMutation.isPending}
                                     onView={handleViewProduct}
+                                    onToggleFavorite={handleToggleFavorite}
+                                    favoritePending={favoriteMutation.isPending}
                                 />
                             </div>
                         )}

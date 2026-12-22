@@ -1,30 +1,45 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
 
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
 import {
   QueryClient,
   QueryClientProvider,
-} from '@tanstack/react-query'
-import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
+} from "@tanstack/react-query";
 
-import './index.css'
-import App from './App.jsx'
+import {
+  ReactQueryDevtools,
+} from "@tanstack/react-query-devtools";
+
+import "./index.css";
+import App from "./App.jsx";
+
+import { cacheTimes } from "./lib/queryConfig";
 
 // Create one shared QueryClient
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 30_000,
+      ...cacheTimes.products,
+
       retry: 2,
+
+      refetchOnMount: true,
+
+      refetchOnWindowFocus: true,
+
+      refetchOnReconnect: true,
     },
   },
-})
+});
 
-createRoot(document.getElementById('root')).render(
+createRoot(document.getElementById("root")).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <App />
-      <ReactQueryDevtools initialIsOpen={false} />
+
+      <ReactQueryDevtools
+        initialIsOpen={false}
+      />
     </QueryClientProvider>
-  </StrictMode>,
-)
+  </StrictMode>
+);
