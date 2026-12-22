@@ -6,24 +6,28 @@ import {
     productKeys,
 } from "../hooks/useShopData";
 
+import { useProduct } from "../hooks/useProduct";
+import { useRelatedProducts } from "../hooks/useRelatedProducts";
+
 import {
     useMutation,
     useQueryClient,
 } from "@tanstack/react-query";
 
 import { useDelayedFlag } from "../hooks/useDelayedFlag";
+
 import ReviewsSection from "../components/ReviewsSection";
 import EmptyState from "../components/EmptyState";
+import Navbar from "../components/Navbar";
+import ProductGrid from "../components/ProductGrid";
+import ProductGridSkeleton from "../components/ProductGridSkeleton";
+import ProductDetailsSkeleton from "../components/ProductDetailsSkeleton";
+import ErrorState from "../components/ErrorState";
 
 import {
     createProduct,
     deleteProduct,
 } from "../api/products";
-
-import Navbar from "../components/Navbar";
-import ProductGrid from "../components/ProductGrid";
-import ProductGridSkeleton from "../components/ProductGridSkeleton";
-import ErrorState from "../components/ErrorState";
 
 const LIMIT = 12;
 
@@ -58,17 +62,17 @@ function HomePage() {
 
     const [formData, setFormData] = useState(initialForm);
     const [showForm, setShowForm] = useState(false);
-    const [deleting, setDeleting] = useState(false);
+
+    const [selectedProductId, setSelectedProductId] = useState(null);
 
     const [mutationMessage, setMutationMessage] = useState("");
     const [mutationError, setMutationError] = useState("");
 
+    // Fetch products and categories
     const {
         products,
-        setProducts,
         categories,
         total,
-        setTotal,
         loading,
         isRefreshing,
         error,
@@ -79,7 +83,36 @@ function HomePage() {
         query: filters.search,
     });
 
-    // Add product using TanStack Query.
+    // Fetch selected product details
+    const productQuery = useProduct(selectedProductId);
+
+    const selectedProduct = productQuery.data;
+
+    // Fetch related products after the selected product loads
+    const relatedProductsQuery = useRelatedProducts(
+        selectedProduct?.category
+    );
+
+    const relatedProducts = (
+        relatedProductsQuery.data?.products ?? []
+    ).filter(
+        (product) => product.id !== selectedProductId
+    );
+
+    // Select a product
+    function handleViewProduct(productId) {
+        setSelectedProductId(productId);
+
+        setMutationMessage("");
+        setMutationError("");
+    }
+
+    // Close product details
+    function handleCloseDetails() {
+        setSelectedProductId(null);
+    }
+
+    // Add product mutation
     const addProductMutation = useMutation({
         mutationFn: createProduct,
 
@@ -90,25 +123,28 @@ function HomePage() {
                 query: "",
             });
 
-            queryClient.setQueryData(allProductsKey, (current) => {
-                if (!current) {
+            queryClient.setQueryData(
+                allProductsKey,
+                (current) => {
+                    if (!current) {
+                        return {
+                            products: [createdProduct],
+                            total: 1,
+                            skip: 0,
+                            limit: LIMIT,
+                        };
+                    }
+
                     return {
-                        products: [createdProduct],
-                        total: 1,
-                        skip: 0,
-                        limit: LIMIT,
+                        ...current,
+                        products: [
+                            createdProduct,
+                            ...current.products,
+                        ],
+                        total: current.total + 1,
                     };
                 }
-
-                return {
-                    ...current,
-                    products: [
-                        createdProduct,
-                        ...current.products,
-                    ],
-                    total: current.total + 1,
-                };
-            });
+            );
 
             setFilters({
                 category: "",
@@ -120,22 +156,107 @@ function HomePage() {
             setFormData(initialForm);
             setShowForm(false);
 
-            setMutationMessage("Product added successfully!");
+            setMutationMessage(
+                "Product added successfully!"
+            );
         },
 
         onError: (err) => {
             setMutationError(
-                err.message || "Unable to add product. Please try again."
+                err.message ||
+                "Unable to add product. Please try again."
             );
         },
     });
 
-    // Delay the initial loading indicator to prevent flickering.
+    // Delete product mutation with optimistic updates
+    const deleteProductMutation = useMutation({
+        mutationFn: deleteProduct,
+
+        // 1. Update the cache immediately before the API responds
+        onMutate: async (productId) => {
+            const queryKey = productKeys.list({
+                category: filters.category,
+                page: filters.page,
+                query: filters.search.trim(),
+            });
+
+            // Cancel ongoing requests for this product list
+            await queryClient.cancelQueries({
+                queryKey,
+            });
+
+            // Save the previous cache for rollback
+            const previousData = queryClient.getQueryData(
+                queryKey
+            );
+
+            // Optimistically remove the product
+            queryClient.setQueryData(
+                queryKey,
+                (current) => {
+                    if (!current) return current;
+
+                    const productExists = current.products.some(
+                        (product) => product.id === productId
+                    );
+
+                    if (!productExists) return current;
+
+                    return {
+                        ...current,
+
+                        products: current.products.filter(
+                            (product) => product.id !== productId
+                        ),
+
+                        total: Math.max(0, current.total - 1),
+                    };
+                }
+            );
+
+            return {
+                previousData,
+                queryKey,
+            };
+        },
+
+        // 2. Restore the previous cache if deletion fails
+        onError: (err, productId, context) => {
+            if (context?.previousData !== undefined) {
+                queryClient.setQueryData(
+                    context.queryKey,
+                    context.previousData
+                );
+            }
+
+            setMutationError(
+                err.message ||
+                "Unable to delete product. The product was restored."
+            );
+        },
+
+        // 3. Show success feedback
+        onSuccess: (_, productId) => {
+            if (selectedProductId === productId) {
+                setSelectedProductId(null);
+            }
+
+            setMutationMessage(
+                "Product deleted successfully!"
+            );
+        },
+    });
+
+    // Delay initial loading indicator
     const showLoading = useDelayedFlag(loading, 300);
 
-    const totalPages = Math.max(1, Math.ceil(total / LIMIT));
+    const totalPages = Math.max(
+        1,
+        Math.ceil(total / LIMIT)
+    );
 
-    // Synchronize filters with the URL.
+    // Synchronize filters with URL
     useEffect(() => {
         const params = new URLSearchParams();
 
@@ -156,11 +277,13 @@ function HomePage() {
         window.history.replaceState(
             null,
             "",
-            query ? `?${query}` : window.location.pathname
+            query
+                ? `?${query}`
+                : window.location.pathname
         );
     }, [filters]);
 
-    // Support browser back and forward navigation.
+    // Support browser back and forward navigation
     useEffect(() => {
         function handlePopState() {
             const urlState = getUrlState();
@@ -169,14 +292,20 @@ function HomePage() {
             setSearchInput(urlState.search);
         }
 
-        window.addEventListener("popstate", handlePopState);
+        window.addEventListener(
+            "popstate",
+            handlePopState
+        );
 
         return () => {
-            window.removeEventListener("popstate", handlePopState);
+            window.removeEventListener(
+                "popstate",
+                handlePopState
+            );
         };
     }, []);
 
-    // Handle category selection.
+    // Handle category selection
     function handleCategoryChange(category) {
         setFilters((current) => ({
             ...current,
@@ -188,7 +317,7 @@ function HomePage() {
         setSearchInput("");
     }
 
-    // Handle product search.
+    // Handle product search
     function handleSearch(event) {
         event.preventDefault();
 
@@ -200,7 +329,7 @@ function HomePage() {
         }));
     }
 
-    // Clear search.
+    // Clear search
     function handleClearSearch() {
         setSearchInput("");
 
@@ -211,7 +340,7 @@ function HomePage() {
         }));
     }
 
-    // Handle pagination.
+    // Handle pagination
     function handlePageChange(newPage) {
         setFilters((current) => ({
             ...current,
@@ -219,7 +348,7 @@ function HomePage() {
         }));
     }
 
-    // Handle form input changes.
+    // Handle form input changes
     function handleFormChange(event) {
         const { name, value } = event.target;
 
@@ -229,7 +358,7 @@ function HomePage() {
         }));
     }
 
-    // Add a product using TanStack Query mutation.
+    // Add a product
     function handleAddProduct(event) {
         event.preventDefault();
 
@@ -241,6 +370,7 @@ function HomePage() {
             price: Number(formData.price),
             category: formData.category,
             description: formData.description.trim(),
+
             ...(formData.thumbnail.trim() && {
                 thumbnail: formData.thumbnail.trim(),
             }),
@@ -249,37 +379,12 @@ function HomePage() {
         addProductMutation.mutate(newProduct);
     }
 
-    // Delete a product using an optimistic update.
-    async function handleDeleteProduct(productId) {
-        const previousProducts = products;
-        const previousTotal = total;
-
-        setDeleting(true);
+    // Delete a product
+    function handleDeleteProduct(productId) {
         setMutationMessage("");
         setMutationError("");
 
-        setProducts((current) =>
-            current.filter((product) => product.id !== productId)
-        );
-
-        setTotal((current) => Math.max(0, current - 1));
-
-        try {
-            await deleteProduct(productId);
-
-            setMutationMessage(
-                "Product deleted successfully!"
-            );
-        } catch (err) {
-            setProducts(previousProducts);
-            setTotal(previousTotal);
-
-            setMutationError(
-                err.message || "Unable to delete product. The product was restored."
-            );
-        } finally {
-            setDeleting(false);
-        }
+        deleteProductMutation.mutate(productId);
     }
 
     return (
@@ -317,6 +422,111 @@ function HomePage() {
                     <div className="pointer-events-none absolute -right-20 -top-24 h-80 w-80 rounded-full border-[45px] border-white/5 sm:h-[450px] sm:w-[450px]" />
                 </div>
             </section>
+
+            {/* Product Details */}
+            {selectedProductId !== null && (
+                <section className="mx-auto max-w-7xl px-5 pb-16 lg:px-8">
+                    <button
+                        type="button"
+                        onClick={handleCloseDetails}
+                        className="mb-8 rounded-full border border-stone-300 bg-white px-6 py-3 text-sm font-semibold text-stone-700 transition hover:bg-stone-900 hover:text-white"
+                    >
+                        ← Back to Products
+                    </button>
+
+                    {productQuery.isPending && (
+                        <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm md:p-10">
+                            <ProductDetailsSkeleton />
+                        </div>
+                    )}
+
+                    {productQuery.isError && (
+                        <ErrorState
+                            title="Unable to load product"
+                            message={productQuery.error.message}
+                            onRetry={productQuery.refetch}
+                        />
+                    )}
+
+                    {selectedProduct && (
+                        <>
+                            <div className="grid gap-10 rounded-3xl border border-stone-200 bg-white p-6 shadow-sm md:grid-cols-2 md:p-10">
+                                <div className="flex min-h-80 items-center justify-center rounded-2xl bg-stone-100 p-8">
+                                    <img
+                                        src={selectedProduct.thumbnail}
+                                        alt={selectedProduct.title}
+                                        className="max-h-96 w-full object-contain"
+                                    />
+                                </div>
+
+                                <div className="flex flex-col justify-center">
+                                    <span className="mb-4 w-fit rounded-full bg-amber-100 px-4 py-2 text-xs font-bold uppercase tracking-wider text-amber-800">
+                                        {selectedProduct.category}
+                                    </span>
+
+                                    <p className="mb-3 text-sm font-semibold uppercase tracking-wider text-stone-400">
+                                        {selectedProduct.brand || "MINISHOP"}
+                                    </p>
+
+                                    <h2 className="text-3xl font-black text-stone-900 sm:text-4xl">
+                                        {selectedProduct.title}
+                                    </h2>
+
+                                    <p className="mt-5 leading-7 text-stone-600">
+                                        {selectedProduct.description}
+                                    </p>
+
+                                    <p className="mt-6 text-3xl font-extrabold text-amber-600">
+                                        ${Number(selectedProduct.price).toFixed(2)}
+                                    </p>
+
+                                    <p className="mt-3 text-sm text-stone-500">
+                                        ★ {selectedProduct.rating ?? "New"} rating
+                                    </p>
+                                </div>
+                            </div>
+
+                            {/* Related Products */}
+                            <div className="mt-14">
+                                <div className="mb-7">
+                                    <p className="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-amber-700">
+                                        You May Also Like
+                                    </p>
+
+                                    <h3 className="text-2xl font-black text-stone-900 sm:text-3xl">
+                                        Related Products
+                                    </h3>
+                                </div>
+
+                                {relatedProductsQuery.isPending && (
+                                    <ProductGridSkeleton count={4} />
+                                )}
+
+                                {relatedProductsQuery.isError && (
+                                    <ErrorState
+                                        title="Unable to load related products"
+                                        message={relatedProductsQuery.error.message}
+                                        onRetry={relatedProductsQuery.refetch}
+                                    />
+                                )}
+
+                                {relatedProductsQuery.isSuccess && (
+                                    relatedProducts.length > 0 ? (
+                                        <ProductGrid
+                                            products={relatedProducts}
+                                            onView={handleViewProduct}
+                                        />
+                                    ) : (
+                                        <p className="text-stone-500">
+                                            No other products found in this category.
+                                        </p>
+                                    )
+                                )}
+                            </div>
+                        </>
+                    )}
+                </section>
+            )}
 
             {/* Products */}
             <section
@@ -548,7 +758,9 @@ function HomePage() {
                 </div>
 
                 {/* Initial loading skeletons */}
-                {showLoading && <ProductGridSkeleton count={8} />}
+                {showLoading && (
+                    <ProductGridSkeleton count={8} />
+                )}
 
                 {/* Refreshing indicator */}
                 {isRefreshing && (
@@ -608,6 +820,7 @@ function HomePage() {
                                 onAction={() => {
                                     if (filters.search) {
                                         setSearchInput("");
+
                                         setFilters({
                                             category: "",
                                             page: 1,
@@ -629,7 +842,8 @@ function HomePage() {
                                 <ProductGrid
                                     products={products}
                                     onDelete={handleDeleteProduct}
-                                    deleting={deleting}
+                                    deleting={deleteProductMutation.isPending}
+                                    onView={handleViewProduct}
                                 />
                             </div>
                         )}
@@ -676,7 +890,8 @@ function HomePage() {
                     </>
                 )}
 
-                {deleting && (
+                {/* Delete loading status */}
+                {deleteProductMutation.isPending && (
                     <p
                         role="status"
                         aria-live="polite"

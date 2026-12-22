@@ -17,8 +17,15 @@ const LIMIT = 12;
 // Centralized query keys
 export const productKeys = {
     all: ["products"],
+
     lists: () => [...productKeys.all, "list"],
+
     list: (filters) => [...productKeys.lists(), filters],
+
+    details: () => [...productKeys.all, "detail"],
+
+    detail: (id) => [...productKeys.details(), id],
+
     categories: () => ["categories"],
 };
 
@@ -29,6 +36,7 @@ export function useShopData({
 } = {}) {
     const queryClient = useQueryClient();
 
+    // Normalize filters
     const filters = {
         category,
         page,
@@ -37,7 +45,7 @@ export function useShopData({
 
     const skip = (page - 1) * LIMIT;
 
-    // Fetch products with TanStack Query
+    // Fetch products using TanStack Query
     const productsQuery = useQuery({
         queryKey: productKeys.list(filters),
 
@@ -50,8 +58,8 @@ export function useShopData({
                 });
             }
 
-            if (category) {
-                return fetchProductsByCategory(category, {
+            if (filters.category) {
+                return fetchProductsByCategory(filters.category, {
                     limit: LIMIT,
                     skip,
                     signal,
@@ -79,8 +87,7 @@ export function useShopData({
 
     const productData = productsQuery.data;
 
-    // Temporary cache setters to keep existing HomePage working.
-    // We will replace these with useMutation next.
+    // Update products directly in the React Query cache
     function setProducts(updater) {
         queryClient.setQueryData(
             productKeys.list(filters),
@@ -100,6 +107,7 @@ export function useShopData({
         );
     }
 
+    // Update total products in the React Query cache
     function setTotal(updater) {
         queryClient.setQueryData(
             productKeys.list(filters),
@@ -121,21 +129,25 @@ export function useShopData({
 
     return {
         products: productData?.products ?? [],
+
         setProducts,
 
         categories: categoriesQuery.data ?? [],
 
         total: productData?.total ?? 0,
+
         setTotal,
 
         loading:
             productsQuery.isPending ||
             categoriesQuery.isPending,
 
-        isRefreshing: productsQuery.isFetching &&
+        isRefreshing:
+            productsQuery.isFetching &&
             !productsQuery.isPending,
 
-        error: productsQuery.error?.message ||
+        error:
+            productsQuery.error?.message ||
             categoriesQuery.error?.message ||
             null,
 

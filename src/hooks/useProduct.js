@@ -1,50 +1,16 @@
 
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+
 import { fetchProduct } from "../api/products";
+import { productKeys } from "./useShopData";
 
 export function useProduct(id) {
-    const [product, setProduct] = useState(null);
-    const [loading, setLoading] = useState(Boolean(id));
-    const [error, setError] = useState(null);
+    return useQuery({
+        queryKey: productKeys.detail(id),
 
-    useEffect(() => {
-        if (!id) {
-            setProduct(null);
-            setLoading(false);
-            return;
-        }
+        queryFn: ({ signal }) =>
+            fetchProduct(id, { signal }),
 
-        const controller = new AbortController();
-
-        async function loadProduct() {
-            setLoading(true);
-            setError(null);
-
-            try {
-                const result = await fetchProduct(id, {
-                    signal: controller.signal,
-                });
-
-                setProduct(result);
-            } catch (err) {
-                if (controller.signal.aborted) return;
-
-                setError(err.message || "Failed to load product.");
-            } finally {
-                if (!controller.signal.aborted) {
-                    setLoading(false);
-                }
-            }
-        }
-
-        loadProduct();
-
-        return () => controller.abort();
-    }, [id]);
-
-    return {
-        product,
-        loading,
-        error,
-    };
+        enabled: id != null,
+    });
 }
