@@ -17,6 +17,7 @@ import {
 import { useDelayedFlag } from "../hooks/useDelayedFlag";
 
 import ReviewsSection from "../components/ReviewsSection";
+import OrderStatus from "../components/OrderStatus";
 import EmptyState from "../components/EmptyState";
 import Navbar from "../components/Navbar";
 import ProductGrid from "../components/ProductGrid";
@@ -81,6 +82,18 @@ function HomePage() {
 
     const [mutationMessage, setMutationMessage] = useState("");
     const [mutationError, setMutationError] = useState("");
+
+    // Scroll to product details when a product is selected
+    useEffect(() => {
+        if (selectedProductId === null) return;
+
+        document
+            .getElementById("product-details")
+            ?.scrollIntoView({
+                behavior: "smooth",
+                block: "start",
+            });
+    }, [selectedProductId]);
 
     // Fetch products and categories
     const {
@@ -279,7 +292,6 @@ function HomePage() {
         },
 
         onMutate: async ({ productId, isFavorite }) => {
-            // Cancel ongoing requests
             await Promise.all([
                 queryClient.cancelQueries({
                     queryKey: productKeys.lists(),
@@ -290,7 +302,6 @@ function HomePage() {
                 }),
             ]);
 
-            // Save previous cache data for rollback
             const previousLists =
                 queryClient.getQueriesData({
                     queryKey: productKeys.lists(),
@@ -301,7 +312,6 @@ function HomePage() {
                     queryKey: productKeys.details(),
                 });
 
-            // Update all product lists immediately
             queryClient.setQueriesData(
                 {
                     queryKey: productKeys.lists(),
@@ -326,7 +336,6 @@ function HomePage() {
                 }
             );
 
-            // Update product details immediately
             queryClient.setQueriesData(
                 {
                     queryKey: productKeys.details(),
@@ -353,7 +362,6 @@ function HomePage() {
             };
         },
 
-        // Roll back if the mutation fails
         onError: (err, variables, context) => {
             context?.previousLists?.forEach(
                 ([key, data]) => {
@@ -381,7 +389,6 @@ function HomePage() {
             setMutationError("");
         },
 
-        // Refresh cached data after mutation
         onSettled: () => {
             queryClient.invalidateQueries({
                 queryKey: productKeys.lists(),
@@ -693,7 +700,10 @@ function HomePage() {
 
             {/* Product Details */}
             {selectedProductId !== null && (
-                <section className="mx-auto max-w-7xl px-5 pb-16 lg:px-8">
+                <section
+                    id="product-details"
+                    className="mx-auto max-w-7xl scroll-mt-6 px-5 pb-16 lg:px-8"
+                >
                     <button
                         type="button"
                         onClick={handleCloseDetails}
@@ -1151,6 +1161,21 @@ function HomePage() {
                         Processing product deletion...
                     </p>
                 )}
+            </section>
+
+            {/* Order Status Polling */}
+            <section className="mx-auto max-w-7xl px-5 py-12 lg:px-8">
+                <div className="mb-7">
+                    <p className="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-amber-700">
+                        Live Updates
+                    </p>
+
+                    <h2 className="text-2xl font-black text-stone-900 sm:text-3xl">
+                        Track Your Order
+                    </h2>
+                </div>
+
+                <OrderStatus />
             </section>
 
             {/* Reviews */}
