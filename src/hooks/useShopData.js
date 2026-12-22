@@ -43,9 +43,10 @@ export function useShopData({
         query: query.trim(),
     };
 
+    // Calculate API offset
     const skip = (page - 1) * LIMIT;
 
-    // Fetch products using TanStack Query
+    // Fetch products with TanStack Query
     const productsQuery = useQuery({
         queryKey: productKeys.list(filters),
 
@@ -59,11 +60,14 @@ export function useShopData({
             }
 
             if (filters.category) {
-                return fetchProductsByCategory(filters.category, {
-                    limit: LIMIT,
-                    skip,
-                    signal,
-                });
+                return fetchProductsByCategory(
+                    filters.category,
+                    {
+                        limit: LIMIT,
+                        skip,
+                        signal,
+                    }
+                );
             }
 
             return fetchProducts({
@@ -73,6 +77,7 @@ export function useShopData({
             });
         },
 
+        // Keep previous page visible during navigation
         placeholderData: keepPreviousData,
     });
 
@@ -80,14 +85,15 @@ export function useShopData({
     const categoriesQuery = useQuery({
         queryKey: productKeys.categories(),
 
-        queryFn: ({ signal }) => fetchCategories({ signal }),
+        queryFn: ({ signal }) =>
+            fetchCategories({ signal }),
 
         staleTime: 5 * 60 * 1000,
     });
 
     const productData = productsQuery.data;
 
-    // Update products directly in the React Query cache
+    // Update products in the cache
     function setProducts(updater) {
         queryClient.setQueryData(
             productKeys.list(filters),
@@ -107,7 +113,7 @@ export function useShopData({
         );
     }
 
-    // Update total products in the React Query cache
+    // Update total in the cache
     function setTotal(updater) {
         queryClient.setQueryData(
             productKeys.list(filters),
@@ -130,12 +136,11 @@ export function useShopData({
     return {
         products: productData?.products ?? [],
 
-        setProducts,
-
         categories: categoriesQuery.data ?? [],
 
         total: productData?.total ?? 0,
 
+        setProducts,
         setTotal,
 
         loading:
@@ -145,6 +150,10 @@ export function useShopData({
         isRefreshing:
             productsQuery.isFetching &&
             !productsQuery.isPending,
+
+        // Identifies previous-page placeholder data
+        isPlaceholderData:
+            productsQuery.isPlaceholderData,
 
         error:
             productsQuery.error?.message ||
