@@ -1,7 +1,39 @@
 
-function ProductCard({ product, onDelete, deleting, onView }) {
+function ProductCard({
+    product,
+    onDelete,
+    deleting,
+    onView,
+    onToggleFavorite,
+    favoritePending = false,
+}) {
+    const isFavorite = product.isFavorite ?? false;
+
     return (
-        <article className="group overflow-hidden rounded-2xl border border-stone-200 bg-white transition duration-300 hover:-translate-y-1 hover:shadow-xl">
+        <article className="group relative overflow-hidden rounded-2xl border border-stone-200 bg-white transition duration-300 hover:-translate-y-1 hover:shadow-xl">
+
+            {/* Favourite button */}
+            {onToggleFavorite && (
+                <button
+                    type="button"
+                    onClick={() => onToggleFavorite(product.id)}
+                    disabled={favoritePending}
+                    aria-label={
+                        isFavorite
+                            ? `Remove ${product.title} from favourites`
+                            : `Add ${product.title} to favourites`
+                    }
+                    aria-pressed={isFavorite}
+                    className={`absolute right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-xl shadow-md transition hover:scale-110 disabled:cursor-not-allowed disabled:opacity-50 ${isFavorite
+                            ? "text-red-500"
+                            : "text-stone-400 hover:text-red-500"
+                        }`}
+                >
+                    {isFavorite ? "♥" : "♡"}
+                </button>
+            )}
+
+            {/* Product details button */}
             <button
                 type="button"
                 onClick={() => onView?.(product.id)}
@@ -47,6 +79,7 @@ function ProductCard({ product, onDelete, deleting, onView }) {
                 </div>
             </button>
 
+            {/* Delete button */}
             {onDelete && (
                 <div className="px-5 pb-5">
                     <button

@@ -12,6 +12,9 @@ import {
     searchProducts,
 } from "../api/products";
 
+import { cacheTimes } from "../lib/queryConfig";
+import { withFavoriteStatusList } from "../lib/favorites";
+
 const LIMIT = 12;
 
 // Centralized query keys
@@ -50,17 +53,17 @@ export function useShopData({
     const productsQuery = useQuery({
         queryKey: productKeys.list(filters),
 
-        queryFn: ({ signal }) => {
+        queryFn: async ({ signal }) => {
+            let data;
+
             if (filters.query) {
-                return searchProducts(filters.query, {
+                data = await searchProducts(filters.query, {
                     limit: LIMIT,
                     skip,
                     signal,
                 });
-            }
-
-            if (filters.category) {
-                return fetchProductsByCategory(
+            } else if (filters.category) {
+                data = await fetchProductsByCategory(
                     filters.category,
                     {
                         limit: LIMIT,
@@ -68,14 +71,20 @@ export function useShopData({
                         signal,
                     }
                 );
+            } else {
+                data = await fetchProducts({
+                    limit: LIMIT,
+                    skip,
+                    signal,
+                });
             }
 
-            return fetchProducts({
-                limit: LIMIT,
-                skip,
-                signal,
-            });
+            // Attach locally saved favourite status
+            return withFavoriteStatusList(data);
         },
+
+        // Cache freshness policy
+        ...cacheTimes.products,
 
         // Keep previous page visible during navigation
         placeholderData: keepPreviousData,
@@ -88,7 +97,8 @@ export function useShopData({
         queryFn: ({ signal }) =>
             fetchCategories({ signal }),
 
-        staleTime: 5 * 60 * 1000,
+        // Categories rarely change
+        ...cacheTimes.categories,
     });
 
     const productData = productsQuery.data;

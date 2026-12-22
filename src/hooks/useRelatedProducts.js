@@ -1,8 +1,8 @@
 
 import { useQuery } from "@tanstack/react-query";
-import {
-    fetchProductsByCategory,
-} from "../api/products";
+
+import { fetchProductsByCategory } from "../api/products";
+import { cacheTimes } from "../lib/queryConfig";
 
 export function useRelatedProducts(category) {
     return useQuery({
@@ -16,5 +16,8 @@ export function useRelatedProducts(category) {
             }),
 
         enabled: Boolean(category),
+
+        // Related products freshness policy
+        ...cacheTimes.related,
     });
 }
