@@ -23,10 +23,14 @@ import ProductGrid from "../components/ProductGrid";
 import ProductGridSkeleton from "../components/ProductGridSkeleton";
 import ProductDetailsSkeleton from "../components/ProductDetailsSkeleton";
 import ErrorState from "../components/ErrorState";
+import Pagination from "../components/Pagination";
 
 import {
     createProduct,
     deleteProduct,
+    fetchProducts,
+    fetchProductsByCategory,
+    searchProducts,
 } from "../api/products";
 
 const LIMIT = 12;
@@ -39,6 +43,7 @@ const initialForm = {
     thumbnail: "",
 };
 
+// Read filter values from URL
 function getUrlState() {
     const params = new URLSearchParams(window.location.search);
 
@@ -46,7 +51,10 @@ function getUrlState() {
 
     return {
         category: params.get("category") || "",
-        page: Number.isInteger(page) && page > 0 ? page : 1,
+        page:
+            Number.isInteger(page) && page > 0
+                ? page
+                : 1,
         search: params.get("search") || "",
     };
 }
@@ -63,7 +71,8 @@ function HomePage() {
     const [formData, setFormData] = useState(initialForm);
     const [showForm, setShowForm] = useState(false);
 
-    const [selectedProductId, setSelectedProductId] = useState(null);
+    const [selectedProductId, setSelectedProductId] =
+        useState(null);
 
     const [mutationMessage, setMutationMessage] = useState("");
     const [mutationError, setMutationError] = useState("");
@@ -75,6 +84,7 @@ function HomePage() {
         total,
         loading,
         isRefreshing,
+        isPlaceholderData,
         error,
         refetch,
     } = useShopData({
@@ -83,12 +93,12 @@ function HomePage() {
         query: filters.search,
     });
 
-    // Fetch selected product details
+    // Fetch selected product
     const productQuery = useProduct(selectedProductId);
 
     const selectedProduct = productQuery.data;
 
-    // Fetch related products after the selected product loads
+    // Fetch related products
     const relatedProductsQuery = useRelatedProducts(
         selectedProduct?.category
     );
@@ -173,7 +183,6 @@ function HomePage() {
     const deleteProductMutation = useMutation({
         mutationFn: deleteProduct,
 
-        // 1. Update the cache immediately before the API responds
         onMutate: async (productId) => {
             const queryKey = productKeys.list({
                 category: filters.category,
@@ -181,27 +190,23 @@ function HomePage() {
                 query: filters.search.trim(),
             });
 
-            // Cancel ongoing requests for this product list
             await queryClient.cancelQueries({
                 queryKey,
             });
 
-            // Save the previous cache for rollback
-            const previousData = queryClient.getQueryData(
-                queryKey
-            );
+            const previousData =
+                queryClient.getQueryData(queryKey);
 
-            // Optimistically remove the product
             queryClient.setQueryData(
                 queryKey,
                 (current) => {
                     if (!current) return current;
 
-                    const productExists = current.products.some(
+                    const exists = current.products.some(
                         (product) => product.id === productId
                     );
 
-                    if (!productExists) return current;
+                    if (!exists) return current;
 
                     return {
                         ...current,
@@ -210,7 +215,10 @@ function HomePage() {
                             (product) => product.id !== productId
                         ),
 
-                        total: Math.max(0, current.total - 1),
+                        total: Math.max(
+                            0,
+                            current.total - 1
+                        ),
                     };
                 }
             );
@@ -221,7 +229,6 @@ function HomePage() {
             };
         },
 
-        // 2. Restore the previous cache if deletion fails
         onError: (err, productId, context) => {
             if (context?.previousData !== undefined) {
                 queryClient.setQueryData(
@@ -236,7 +243,6 @@ function HomePage() {
             );
         },
 
-        // 3. Show success feedback
         onSuccess: (_, productId) => {
             if (selectedProductId === productId) {
                 setSelectedProductId(null);
@@ -248,13 +254,28 @@ function HomePage() {
         },
     });
 
-    // Delay initial loading indicator
+    // Initial loading indicator
     const showLoading = useDelayedFlag(loading, 300);
 
     const totalPages = Math.max(
         1,
         Math.ceil(total / LIMIT)
     );
+
+    // Keep page within valid range if results change
+    useEffect(() => {
+        if (!loading && !isPlaceholderData && filters.page > totalPages) {
+            setFilters((current) => ({
+                ...current,
+                page: totalPages,
+            }));
+        }
+    }, [
+        loading,
+        isPlaceholderData,
+        filters.page,
+        totalPages,
+    ]);
 
     // Synchronize filters with URL
     useEffect(() => {
@@ -274,16 +295,24 @@ function HomePage() {
 
         const query = params.toString();
 
-        window.history.replaceState(
-            null,
-            "",
-            query
-                ? `?${query}`
-                : window.location.pathname
-        );
+        const nextUrl = query
+            ? `${window.location.pathname}?${query}`
+            : window.location.pathname;
+
+        const currentUrl =
+            `${window.location.pathname}${window.location.search}`;
+
+        // Avoid unnecessary history changes
+        if (currentUrl !== nextUrl) {
+            window.history.replaceState(
+                null,
+                "",
+                nextUrl
+            );
+        }
     }, [filters]);
 
-    // Support browser back and forward navigation
+    // Browser back and forward navigation
     useEffect(() => {
         function handlePopState() {
             const urlState = getUrlState();
@@ -305,6 +334,69 @@ function HomePage() {
         };
     }, []);
 
+    // Prefetch next page
+    useEffect(() => {
+        if (
+            loading ||
+            isPlaceholderData ||
+            filters.page >= totalPages
+        ) {
+            return;
+        }
+
+        const nextPage = filters.page + 1;
+
+        const nextFilters = {
+            category: filters.category,
+            page: nextPage,
+            query: filters.search.trim(),
+        };
+
+        const skip = (nextPage - 1) * LIMIT;
+
+        queryClient.prefetchQuery({
+            queryKey: productKeys.list(nextFilters),
+
+            queryFn: ({ signal }) => {
+                if (nextFilters.query) {
+                    return searchProducts(
+                        nextFilters.query,
+                        {
+                            limit: LIMIT,
+                            skip,
+                            signal,
+                        }
+                    );
+                }
+
+                if (nextFilters.category) {
+                    return fetchProductsByCategory(
+                        nextFilters.category,
+                        {
+                            limit: LIMIT,
+                            skip,
+                            signal,
+                        }
+                    );
+                }
+
+                return fetchProducts({
+                    limit: LIMIT,
+                    skip,
+                    signal,
+                });
+            },
+        });
+    }, [
+        filters.page,
+        filters.category,
+        filters.search,
+        totalPages,
+        loading,
+        isPlaceholderData,
+        queryClient,
+    ]);
+
     // Handle category selection
     function handleCategoryChange(category) {
         setFilters((current) => ({
@@ -317,7 +409,7 @@ function HomePage() {
         setSearchInput("");
     }
 
-    // Handle product search
+    // Handle search
     function handleSearch(event) {
         event.preventDefault();
 
@@ -340,12 +432,27 @@ function HomePage() {
         }));
     }
 
-    // Handle pagination
+    // Change page and scroll to products
     function handlePageChange(newPage) {
+        if (
+            newPage < 1 ||
+            newPage > totalPages ||
+            newPage === filters.page
+        ) {
+            return;
+        }
+
         setFilters((current) => ({
             ...current,
             page: newPage,
         }));
+
+        document
+            .getElementById("products")
+            ?.scrollIntoView({
+                behavior: "smooth",
+                block: "start",
+            });
     }
 
     // Handle form input changes
@@ -358,7 +465,7 @@ function HomePage() {
         }));
     }
 
-    // Add a product
+    // Add product
     function handleAddProduct(event) {
         event.preventDefault();
 
@@ -379,7 +486,7 @@ function HomePage() {
         addProductMutation.mutate(newProduct);
     }
 
-    // Delete a product
+    // Delete product
     function handleDeleteProduct(productId) {
         setMutationMessage("");
         setMutationError("");
@@ -734,6 +841,7 @@ function HomePage() {
                 {/* Category filters */}
                 <div className="mb-8 flex flex-wrap gap-3">
                     <button
+                        type="button"
                         onClick={() => handleCategoryChange("")}
                         className={`rounded-full px-5 py-2.5 text-sm font-semibold transition ${!filters.category
                                 ? "bg-stone-900 text-white"
@@ -745,6 +853,7 @@ function HomePage() {
 
                     {categories.map((category) => (
                         <button
+                            type="button"
                             key={category}
                             onClick={() => handleCategoryChange(category)}
                             className={`rounded-full px-5 py-2.5 text-sm font-semibold capitalize transition ${filters.category === category
@@ -757,7 +866,7 @@ function HomePage() {
                     ))}
                 </div>
 
-                {/* Initial loading skeletons */}
+                {/* Initial loading */}
                 {showLoading && (
                     <ProductGridSkeleton count={8} />
                 )}
@@ -777,7 +886,7 @@ function HomePage() {
                     </div>
                 )}
 
-                {/* Error State */}
+                {/* Error state */}
                 {error && !loading && (
                     <ErrorState
                         title="Unable to load products"
@@ -791,7 +900,16 @@ function HomePage() {
                     <>
                         <div className="mb-6 flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
                             <p className="text-sm text-stone-500">
-                                Showing {products.length} of {total} products
+                                Showing{" "}
+                                {total === 0
+                                    ? 0
+                                    : (filters.page - 1) * LIMIT + 1}
+                                {"–"}
+                                {Math.min(
+                                    filters.page * LIMIT,
+                                    total
+                                )}{" "}
+                                of {total} products
                             </p>
 
                             <p className="text-sm font-medium text-stone-600">
@@ -833,11 +951,13 @@ function HomePage() {
                             />
                         ) : (
                             <div
-                                className={`transition-opacity duration-300 ${isRefreshing
+                                className={`transition-opacity duration-300 ${isPlaceholderData || isRefreshing
                                         ? "opacity-50"
                                         : "opacity-100"
                                     }`}
-                                aria-busy={isRefreshing}
+                                aria-busy={
+                                    isPlaceholderData || isRefreshing
+                                }
                             >
                                 <ProductGrid
                                     products={products}
@@ -848,45 +968,13 @@ function HomePage() {
                             </div>
                         )}
 
-                        {/* Done State */}
-                        {products.length > 0 && !loading && !error && (
-                            <div className="mt-10">
-                                <EmptyState
-                                    type="done"
-                                    title="You're all caught up!"
-                                    message="Your product collection is up to date. Keep exploring and discovering great products!"
-                                />
-                            </div>
-                        )}
-
-                        {/* Pagination */}
-                        {totalPages > 1 && (
-                            <div className="mt-12 flex items-center justify-center gap-4">
-                                <button
-                                    onClick={() =>
-                                        handlePageChange(filters.page - 1)
-                                    }
-                                    disabled={filters.page === 1}
-                                    className="rounded-full border border-stone-300 px-6 py-3 text-sm font-semibold text-stone-700 transition hover:bg-stone-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-                                >
-                                    ← Previous
-                                </button>
-
-                                <span className="text-sm font-semibold text-stone-700">
-                                    {filters.page} / {totalPages}
-                                </span>
-
-                                <button
-                                    onClick={() =>
-                                        handlePageChange(filters.page + 1)
-                                    }
-                                    disabled={filters.page >= totalPages}
-                                    className="rounded-full border border-stone-300 px-6 py-3 text-sm font-semibold text-stone-700 transition hover:bg-stone-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-                                >
-                                    Next →
-                                </button>
-                            </div>
-                        )}
+                        {/* Numbered Pagination */}
+                        <Pagination
+                            page={filters.page}
+                            totalPages={totalPages}
+                            onPageChange={handlePageChange}
+                            disabled={isPlaceholderData}
+                        />
                     </>
                 )}
 
